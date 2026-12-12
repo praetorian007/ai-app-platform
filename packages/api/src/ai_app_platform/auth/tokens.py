@@ -11,7 +11,7 @@ from typing import Any
 
 import jwt
 
-from ai_app_platform.auth.context import ActorType, AuthContext, AuthenticationError
+from ai_app_platform.auth.context import ActorType, AuthContext, AuthenticationError, RefusalReason
 from ai_app_platform.auth.providers import Providers, UnknownSigningKeyError
 from ai_app_platform.settings import PlatformSettings
 
@@ -27,7 +27,7 @@ def validate_bearer_token(token: str, providers: Providers, settings: PlatformSe
     try:
         kid = jwt.get_unverified_header(token).get("kid")
         if not kid:
-            raise AuthenticationError("token has no key ID")
+            raise AuthenticationError("token has no key ID", reason=RefusalReason.INVALID_TOKEN)
         claims: dict[str, Any] = jwt.decode(
             token,
             provider.signing_key(kid),
@@ -39,25 +39,25 @@ def validate_bearer_token(token: str, providers: Providers, settings: PlatformSe
         )
     except (jwt.PyJWTError, UnknownSigningKeyError, AuthenticationError) as error:
         logger.info("Bearer token refused", extra={"reason": type(error).__name__})
-        raise AuthenticationError("invalid token") from None
+        raise AuthenticationError("invalid token", reason=RefusalReason.INVALID_TOKEN) from None
 
     subject = claims.get(settings.auth_subject_claim)
     roles = claims.get("roles", [])
     if not isinstance(subject, str) or not subject or not isinstance(roles, list):
         logger.info("Bearer token refused", extra={"reason": "missing subject or malformed roles"})
-        raise AuthenticationError("invalid token")
+        raise AuthenticationError("invalid token", reason=RefusalReason.INVALID_TOKEN)
     permissions = frozenset(role for role in roles if isinstance(role, str))  # pyright: ignore[reportUnknownVariableType]
 
     scopes = claims.get("scp")
     if scopes is not None:
         if not isinstance(scopes, str) or settings.auth_user_scope not in scopes.split():
             logger.info("Bearer token refused", extra={"reason": "delegated token without the user scope"})
-            raise AuthenticationError("invalid token")
+            raise AuthenticationError("invalid token", reason=RefusalReason.INVALID_TOKEN)
         actor_type = ActorType.INTERNAL
     else:
         if not permissions:
             logger.info("Bearer token refused", extra={"reason": "app-only token without roles"})
-            raise AuthenticationError("invalid token")
+            raise AuthenticationError("invalid token", reason=RefusalReason.INVALID_TOKEN)
         actor_type = ActorType.SYSTEM
 
     client_id = claims.get("azp") or claims.get("appid")

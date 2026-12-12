@@ -16,7 +16,7 @@ from fastapi import Depends, Request
 from sqlalchemy.orm import Session
 
 from ai_app_platform.audit.service import note_caller
-from ai_app_platform.auth.context import AuthContext, AuthenticationError
+from ai_app_platform.auth.context import AuthContext, AuthenticationError, RefusalReason
 from ai_app_platform.auth.csrf import check_csrf
 from ai_app_platform.auth.providers import get_providers
 from ai_app_platform.auth.sessions import SESSION_COOKIE, find_active_session
@@ -50,15 +50,18 @@ def authenticate(request: Request, db: DbSession) -> AuthContext:
     if authorization is not None:
         scheme, _, token = authorization.partition(" ")
         if scheme.lower() != "bearer" or not token.strip():
-            raise AuthenticationError("malformed Authorization header")
+            raise AuthenticationError("malformed Authorization header", reason=RefusalReason.MALFORMED_AUTHORIZATION)
         caller = validate_bearer_token(token.strip(), get_providers(), settings)
+        request.state.auth_context = caller
     else:
         cookie = request.cookies.get(SESSION_COOKIE)
         session = find_active_session(db, cookie, settings) if cookie else None
         if session is None:
-            raise AuthenticationError("no bearer token or live session")
-        check_csrf(request, session, str(settings.app_public_url))
+            raise AuthenticationError("no bearer token or live session", reason=RefusalReason.NO_CREDENTIALS)
         caller = session.context()
+        # Before the forgery check, so that a refusal names whose session the forged request used.
+        request.state.auth_context = caller
+        check_csrf(request, session, str(settings.app_public_url))
 
     # For the request log, which records what kind of actor called but never who.
     request.state.actor_type = caller.actor_type

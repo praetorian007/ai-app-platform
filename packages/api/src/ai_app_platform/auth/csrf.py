@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 
 from starlette.requests import Request
 
-from ai_app_platform.auth.context import AccessDeniedError
+from ai_app_platform.auth.context import AccessDeniedError, RefusalReason
 from ai_app_platform.auth.sessions import AuthSession
 
 STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
@@ -25,6 +25,6 @@ def check_csrf(request: Request, session: AuthSession, public_url: str) -> None:
     token = request.headers.get(CSRF_HEADER, "")
     origin = request.headers.get("Origin", "")
     if not hmac.compare_digest(token.encode(), session.csrf_token.encode()):
-        raise AccessDeniedError("cross-site request forgery token missing or wrong")
+        raise AccessDeniedError("cross-site request forgery token missing or wrong", reason=RefusalReason.CSRF_TOKEN)
     if origin.lower() != origin_of(public_url):
-        raise AccessDeniedError("origin does not match the application's address")
+        raise AccessDeniedError("origin does not match the application's address", reason=RefusalReason.ORIGIN)

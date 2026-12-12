@@ -17,6 +17,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm.exc import StaleDataError
 
 from ai_app_platform.auth.context import AccessDeniedError, AuthenticationError
+from ai_app_platform.config import report_refusal
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +45,10 @@ def error_body(
 
 
 async def authentication_error_handler(request: Request, exc: Exception) -> JSONResponse:
-    """No valid token or session. The response never says which check failed."""
+    """No valid token or session. The response never says which check failed; the application's
+    `on_auth_refused` hook is given the reason."""
+    assert isinstance(exc, AuthenticationError)
+    await report_refusal(request, exc.reason, getattr(request.state, "auth_context", None))
     return JSONResponse(
         status_code=status.HTTP_401_UNAUTHORIZED,
         content=error_body(request, "UNAUTHORIZED", "Authentication required"),
@@ -52,7 +56,10 @@ async def authentication_error_handler(request: Request, exc: Exception) -> JSON
 
 
 async def access_denied_handler(request: Request, exc: Exception) -> JSONResponse:
-    """A missing permission or failed cross-site request forgery check. The response never says which."""
+    """A missing permission or failed cross-site request forgery check. The response never says which;
+    the application's `on_auth_refused` hook is given the reason."""
+    assert isinstance(exc, AccessDeniedError)
+    await report_refusal(request, exc.reason, getattr(request.state, "auth_context", None))
     return JSONResponse(
         status_code=status.HTTP_403_FORBIDDEN,
         content=error_body(request, "FORBIDDEN", "Not permitted"),

@@ -13,8 +13,9 @@ import httpx
 from fastapi import APIRouter, Depends, Query, Request, status
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 
-from ai_app_platform.auth.context import AuthenticationError
+from ai_app_platform.auth.context import AuthenticationError, RefusalReason
 from ai_app_platform.auth.csrf import check_csrf, origin_of
 from ai_app_platform.auth.providers import get_providers
 from ai_app_platform.auth.sessions import (
@@ -34,7 +35,7 @@ from ai_app_platform.auth.web_sign_in import (
     sign_out_address,
     start_sign_in,
 )
-from ai_app_platform.config import platform_settings
+from ai_app_platform.config import platform_settings, report_refusal
 from ai_app_platform.dependencies import DbSession
 
 logger = logging.getLogger(__name__)
@@ -75,7 +76,7 @@ def _current_session(request: Request, db: DbSession) -> AuthSession:
     cookie = request.cookies.get(SESSION_COOKIE)
     session = find_active_session(db, cookie, platform_settings()) if cookie else None
     if session is None:
-        raise AuthenticationError("no live session")
+        raise AuthenticationError("no live session", reason=RefusalReason.NO_CREDENTIALS)
     return session
 
 
@@ -120,8 +121,10 @@ def _restart(flow: SignInFlow | None) -> RedirectResponse | None:
     return response
 
 
-def _failure_page(request: Request, flow: SignInFlow | None) -> HTMLResponse:
-    """A plain page for a person whose sign-in failed, with a way to try again."""
+async def _failure_page(request: Request, flow: SignInFlow | None, reason: RefusalReason) -> HTMLResponse:
+    """A plain page for a person whose sign-in failed, with a way to try again. The page never says why;
+    the reason goes to the application's `on_auth_refused` hook."""
+    await report_refusal(request, reason, None)
     query = urlencode({"provider": "internal", "return_to": flow.return_to if flow is not None else "/"})
     correlation_id = html.escape(str(getattr(request.state, "correlation_id", "")))
     response = HTMLResponse(
@@ -140,7 +143,7 @@ def _failure_page(request: Request, flow: SignInFlow | None) -> HTMLResponse:
 
 
 @router.get("/callback", status_code=status.HTTP_302_FOUND, response_model=None)
-def callback(
+async def callback(
     request: Request,
     db: DbSession,
     http: HttpClient,
@@ -153,6 +156,10 @@ def callback(
     A sign-in whose flow is missing, expired or superseded (a reply after too long, from an old tab, or
     replayed by the back button) is started again once for the same page. Any other failure, or a
     second stale sign-in in a row, shows a page saying sign-in failed (specs/50-auth.md).
+
+    Asynchronous, so that waiting for the `on_auth_refused` hook holds none of the shared worker
+    threads: anyone can reach the failure page. The code exchange and the session's creation block,
+    so they run on a worker thread.
     """
     settings = platform_settings()
     flow = _read_flow(request.cookies.get(FLOW_COOKIE))
@@ -160,15 +167,15 @@ def callback(
 
     if error is not None or not code or not state:
         logger.info("Sign-in returned without a code", extra={"provider_error": error})
-        return _failure_page(request, flow)
+        return await _failure_page(request, flow, RefusalReason.PROVIDER_ERROR)
     if flow is None or provider is None or flow.is_expired() or state != flow.state:
         logger.info("Sign-in flow missing, expired or superseded")
-        return _restart(flow) or _failure_page(request, flow)
+        return _restart(flow) or await _failure_page(request, flow, RefusalReason.SIGN_IN_FLOW)
     try:
-        caller = finish_sign_in(provider, flow, code, _redirect_uri(), settings, http)
-    except AuthenticationError:
-        return _failure_page(request, flow)
-    cookie_value, _ = create_session(db, caller, settings)
+        caller = await run_in_threadpool(finish_sign_in, provider, flow, code, _redirect_uri(), settings, http)
+    except AuthenticationError as refused:
+        return await _failure_page(request, flow, refused.reason)
+    cookie_value, _ = await run_in_threadpool(create_session, db, caller, settings)
 
     response = RedirectResponse(
         origin_of(str(settings.app_public_url)) + flow.return_to, status_code=status.HTTP_302_FOUND
@@ -195,6 +202,7 @@ def logout(request: Request, db: DbSession) -> JSONResponse:
     """End the session, clear the cookie and return the provider's sign-out address."""
     settings = platform_settings()
     current = _current_session(request, db)
+    request.state.auth_context = current.context()
     check_csrf(request, current, str(settings.app_public_url))
     provider = get_providers().named(current.provider)
     delete_session(db, current)
