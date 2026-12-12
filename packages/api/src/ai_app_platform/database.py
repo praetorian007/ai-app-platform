@@ -25,8 +25,8 @@ from ai_app_platform.settings import PlatformSettings
 if TYPE_CHECKING:
     from mypy_boto3_secretsmanager import SecretsManagerClient
 
-# The Amazon RDS certificate bundle, copied into the image by the Dockerfile.
-RDS_CA_BUNDLE = "/opt/rds/global-bundle.pem"
+# The Amazon RDS certificate bundle, copied into the image by the Dockerfile: DATABASE_CA_BUNDLE's default.
+RDS_CA_BUNDLE: str = PlatformSettings.model_fields["database_ca_bundle"].default
 
 
 class Base(DeclarativeBase):
@@ -125,7 +125,7 @@ def database_url(settings: PlatformSettings) -> URL:
         "options": f"-c lock_timeout={settings.database_lock_timeout_seconds}s",
     }
     if settings.database_ssl_mode == "verify-full":
-        query["sslrootcert"] = RDS_CA_BUNDLE
+        query["sslrootcert"] = settings.database_ca_bundle
     return URL.create(
         "postgresql+psycopg",
         username=settings.database_user,

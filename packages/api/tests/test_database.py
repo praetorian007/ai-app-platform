@@ -155,6 +155,11 @@ def test_verified_tls_uses_the_rds_bundle() -> None:
     assert url.username is None
 
 
+def test_the_trusted_authorities_can_be_named() -> None:
+    url = database_url(settings(database_ssl_mode="verify-full", database_ca_bundle="/etc/example/ca.pem"))
+    assert url.query["sslrootcert"] == "/etc/example/ca.pem"
+
+
 def test_local_connections_carry_the_local_credentials() -> None:
     url = database_url(settings(database_ssl_mode="disable", database_user="example_runtime", database_password="pw"))
     assert url.query == {"sslmode": "disable", "options": "-c lock_timeout=5s"}

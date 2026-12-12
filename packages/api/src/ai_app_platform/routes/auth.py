@@ -5,6 +5,7 @@ Platform module. Unversioned, because they are part of the platform rather than 
 
 import html
 import logging
+import re
 from collections.abc import Generator
 from typing import Annotated
 from urllib.parse import urlencode
@@ -42,6 +43,9 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/auth", tags=["Sign-in"])
 
+# An OAuth error code as a provider sends it (RFC 6749 section 4.1.2.1), such as access_denied.
+_PROVIDER_ERROR = re.compile(r"[A-Za-z0-9._-]{1,64}")
+
 
 def get_http_client() -> Generator[httpx.Client]:
     """The HTTP client for the token endpoint; tests override it."""
@@ -53,6 +57,7 @@ HttpClient = Annotated[httpx.Client, Depends(get_http_client)]
 
 
 class SessionResponse(BaseModel):
+    subject: str
     display_name: str | None
     actor_type: str
     permissions: list[str]
@@ -156,17 +161,18 @@ async def callback(
     A sign-in whose flow is missing, expired or superseded (a reply after too long, from an old tab, or
     replayed by the back button) is started again once for the same page. Any other failure, or a
     second stale sign-in in a row, shows a page saying sign-in failed (specs/50-auth.md).
-
-    Asynchronous, so that waiting for the `on_auth_refused` hook holds none of the shared worker
-    threads: anyone can reach the failure page. The code exchange and the session's creation block,
-    so they run on a worker thread.
     """
+    # Asynchronous, so that waiting for the on_auth_refused hook holds none of the shared worker
+    # threads: anyone can reach the failure page. The code exchange and the session's creation block,
+    # so they run on a worker thread.
     settings = platform_settings()
     flow = _read_flow(request.cookies.get(FLOW_COOKIE))
     provider = get_providers().named(flow.provider) if flow is not None else None
 
     if error is not None or not code or not state:
-        logger.info("Sign-in returned without a code", extra={"provider_error": error})
+        # The provider's error code comes through the browser, so only a plain code is logged.
+        logged_error = error if error is None or _PROVIDER_ERROR.fullmatch(error) else "unrecognised"
+        logger.info("Sign-in returned without a code", extra={"provider_error": logged_error})
         return await _failure_page(request, flow, RefusalReason.PROVIDER_ERROR)
     if flow is None or provider is None or flow.is_expired() or state != flow.state:
         logger.info("Sign-in flow missing, expired or superseded")
@@ -177,9 +183,13 @@ async def callback(
         return await _failure_page(request, flow, refused.reason)
     cookie_value, _ = await run_in_threadpool(create_session, db, caller, settings)
 
-    response = RedirectResponse(
-        origin_of(str(settings.app_public_url)) + flow.return_to, status_code=status.HTTP_302_FOUND
-    )
+    # The return path was checked when the sign-in started, but has since been kept in a cookie that is
+    # not signed, so it is checked again where it is used.
+    return_to = flow.return_to
+    if not is_safe_return_path(return_to):
+        logger.info("Sign-in return path refused at the callback")
+        return_to = "/"
+    response = RedirectResponse(origin_of(str(settings.app_public_url)) + return_to, status_code=status.HTTP_302_FOUND)
     _set_cookie(response, SESSION_COOKIE, cookie_value, settings.session_max_hours * 3600)
     response.delete_cookie(FLOW_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
     return response
@@ -190,6 +200,7 @@ def session(request: Request, db: DbSession) -> SessionResponse:
     """Who is signed in, their permissions and the session's cross-site request forgery token; 401 otherwise."""
     current = _current_session(request, db)
     return SessionResponse(
+        subject=current.subject,
         display_name=current.display_name,
         actor_type=current.actor_type,
         permissions=sorted(current.permissions),
