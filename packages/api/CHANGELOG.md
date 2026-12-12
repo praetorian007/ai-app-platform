@@ -2,6 +2,14 @@
 
 Each version's changes that an application would notice. A breaking change is a new major version.
 
+## 0.12.0
+
+- `GET /api/auth/session` returns the signed-in person's `subject` (the claim `AUTH_SUBJECT_CLAIM` names, Entra ID's object ID), as `AuthContext` carries it. The web platform package 0.3.0 reads it. An application whose web interface uses a generated client regenerates its OpenAPI document.
+- The sign-in callback checks the return path again before it redirects, and goes to `/` when it is not a path on the application's own address. The path is kept between the sign-in's start and its callback in a cookie that is not signed.
+- The callback logs the provider's `error` only when it is a plain code of 1 to 64 letters, digits, dots, underscores or hyphens, such as `access_denied`, and `unrecognised` otherwise, as it comes through the browser.
+- The new setting `DATABASE_CA_BUNDLE` names the certificate authorities trusted when `DATABASE_SSL_MODE` is `verify-full`. It defaults to `/opt/rds/global-bundle.pem`, the path used before, which `database.RDS_CA_BUNDLE` still names.
+- The sign-in callback's OpenAPI description no longer includes a note on how it runs, added in 0.11.0; that note is a code comment. An application that generates its client from the OpenAPI document regenerates it once.
+
 ## 0.11.0
 
 - An inbound `X-Correlation-ID` is kept only when it is 1 to 64 letters, digits, dots, underscores or hyphens. Anything else is replaced with a generated UUID, as a missing one already was, and the request is never refused for it. Before, any value was echoed into the logs and the response, and one over 100 characters failed the request's audited write, as `audit_records.correlation_id` is `String(100)`.

@@ -7,7 +7,12 @@ import { SessionContext } from "./session";
 function renderWithPermissions(permissions: string[]) {
   render(
     <SessionContext.Provider
-      value={{ displayName: "Test Person", actorType: "internal", permissions }}
+      value={{
+        subject: "test-subject",
+        displayName: "Test Person",
+        actorType: "internal",
+        permissions,
+      }}
     >
       <RequirePermission anyOf={["record.read", "account.view"]} otherwise={<p>Not permitted</p>}>
         <p>Allowed</p>

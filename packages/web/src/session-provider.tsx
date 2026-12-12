@@ -5,6 +5,7 @@ import { ErrorNotice } from "./error-notice";
 import { SessionContext, type Session } from "./session";
 
 interface SessionResponse {
+  subject: string;
   display_name: string | null;
   actor_type: string;
   permissions: string[];
@@ -30,6 +31,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setState({
           status: "signed-in",
           session: {
+            subject: response.subject,
             displayName: response.display_name,
             actorType: response.actor_type,
             permissions: response.permissions,

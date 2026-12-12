@@ -5,6 +5,8 @@ import { navigation } from "./navigation";
 
 /** The signed-in person, from `GET /api/auth/session`. */
 export interface Session {
+  /** Who is signed in: the subject (Entra ID's object ID), for keying what the interface keeps for them. */
+  subject: string;
   displayName: string | null;
   actorType: string;
   /** The permissions the person holds, from their `roles` claim (Entra ID app roles). */

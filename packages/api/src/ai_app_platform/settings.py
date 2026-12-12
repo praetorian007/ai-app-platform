@@ -40,6 +40,8 @@ class PlatformSettings(BaseSettings):
     database_port: PositiveInt = 5432
     database_name: str
     database_ssl_mode: Literal["verify-full", "disable"] = "verify-full"
+    # The certificate authorities trusted for verify-full; by default the Amazon RDS bundle the image copies in.
+    database_ca_bundle: str = "/opt/rds/global-bundle.pem"
     database_credentials_secret_arn: str | None = None
     database_user: str | None = None
     database_password: SecretStr | None = None

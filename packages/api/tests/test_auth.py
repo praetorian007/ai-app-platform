@@ -1,6 +1,7 @@
 """Sign-in, sessions, cross-site request forgery checks and actor types (specs/50-auth.md)."""
 
 import asyncio
+import logging
 import threading
 import time
 from collections.abc import Generator
@@ -172,6 +173,7 @@ class TestSignIn:
         cookie = session_cookie(finish(client, flow))
 
         body = client.get("/api/auth/session", headers={"Cookie": f"__Host-session={cookie}"}).json()
+        assert body["subject"] == PERSON
         assert body["display_name"] == "Sam Editor"
         assert body["actor_type"] == "internal"
         assert body["permissions"] == ["record.read"]
@@ -194,6 +196,36 @@ class TestSignIn:
             key: value for key, value in id_token_claims(flow, **overrides).items() if value is not None
         }
         assert_failure_page(finish(client, flow), "/records")
+
+    @pytest.mark.parametrize("stored", ["//evil.example/", "@evil.example/", "https://evil.example/"])
+    def test_a_return_path_changed_in_the_cookie_returns_home(
+        self, client: TestClient, token_endpoint: TokenEndpoint, stored: str
+    ) -> None:
+        flow, _ = start(client)
+        token_endpoint.id_token_claims = id_token_claims(flow)
+
+        response = finish(client, replace(flow, return_to=stored))
+
+        assert response.status_code == 302
+        assert response.headers["location"] == f"{APP}/"
+
+    @pytest.mark.parametrize(
+        ("sent", "logged"),
+        [("access_denied", "access_denied"), ("x" * 65, "unrecognised"), ("<b>forged</b>", "unrecognised")],
+    )
+    def test_only_a_plain_provider_error_is_logged(
+        self, client: TestClient, caplog: pytest.LogCaptureFixture, sent: str, logged: str
+    ) -> None:
+        flow, _ = start(client)
+        with caplog.at_level(logging.INFO, logger="ai_app_platform.routes.auth"):
+            client.get(
+                "/api/auth/callback",
+                params={"error": sent, "state": flow.state},
+                headers={"Cookie": f"{FLOW_COOKIE}={flow.to_cookie()}"},
+                follow_redirects=False,
+            )
+        [record] = [record for record in caplog.records if record.getMessage() == "Sign-in returned without a code"]
+        assert record.provider_error == logged
 
     def test_a_refused_exchange_shows_the_failure_page(self, client: TestClient, token_endpoint: TokenEndpoint) -> None:
         flow, _ = start(client)

@@ -8,6 +8,7 @@ import { SessionProvider } from "./session-provider";
 import { captureNavigation, fakeFetch, jsonResponse } from "./test/fake-api";
 
 const SESSION = {
+  subject: "00000000-0000-4000-8000-0000000000aa",
   display_name: "Sam Example",
   actor_type: "internal",
   permissions: ["record.read"],
@@ -18,7 +19,7 @@ function WhoIsSignedIn() {
   const session = useSession();
   return (
     <p>
-      {session.displayName} holds {session.permissions.join(", ")}
+      {session.displayName} ({session.subject}) holds {session.permissions.join(", ")}
     </p>
   );
 }
@@ -38,7 +39,11 @@ describe("SessionProvider", () => {
     renderProvider();
 
     expect(screen.getByRole("status")).toHaveTextContent("Loading");
-    expect(await screen.findByText("Sam Example holds record.read")).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        "Sam Example (00000000-0000-4000-8000-0000000000aa) holds record.read",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("sends the session's CSRF token on later state-changing requests", async () => {
