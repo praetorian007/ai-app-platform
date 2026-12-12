@@ -10,7 +10,7 @@ from typing import Annotated
 
 from fastapi import Depends
 
-from ai_app_platform.auth.context import AccessDeniedError, AuthContext
+from ai_app_platform.auth.context import AccessDeniedError, AuthContext, RefusalReason
 
 
 def require_permission(authenticate: Callable[..., AuthContext], *any_of: str) -> Callable[[AuthContext], AuthContext]:
@@ -22,7 +22,7 @@ def require_permission(authenticate: Callable[..., AuthContext], *any_of: str) -
 
     def dependency(auth: Annotated[AuthContext, Depends(authenticate)]) -> AuthContext:
         if not auth.holds_any(any_of):
-            raise AccessDeniedError("missing permission")
+            raise AccessDeniedError("missing permission", reason=RefusalReason.MISSING_PERMISSION)
         return auth
 
     return dependency

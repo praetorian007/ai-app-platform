@@ -17,7 +17,7 @@ import secrets
 import time
 import uuid
 from dataclasses import asdict, dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlencode
 
 import boto3
@@ -27,7 +27,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 
-from ai_app_platform.auth.context import ActorType, AuthContext, AuthenticationError
+from ai_app_platform.auth.context import ActorType, AuthContext, AuthenticationError, RefusalReason
 from ai_app_platform.auth.providers import Provider
 from ai_app_platform.auth.tokens import CLOCK_SKEW_SECONDS
 from ai_app_platform.settings import PlatformSettings
@@ -72,7 +72,7 @@ class SignInFlow:
             data = json.loads(base64.urlsafe_b64decode(value + "=" * (-len(value) % 4)))
             return cls(**data)
         except (ValueError, TypeError) as error:
-            raise AuthenticationError("unreadable sign-in cookie") from error
+            raise AuthenticationError("unreadable sign-in cookie", reason=RefusalReason.SIGN_IN_FLOW) from error
 
 
 def is_safe_return_path(path: str) -> bool:
@@ -194,20 +194,28 @@ def finish_sign_in(
     http: httpx.Client,
 ) -> AuthContext:
     """Exchange the code and validate the ID token. Raises AuthenticationError, logging the reason."""
-    response = http.post(
-        provider.metadata.token_endpoint,
-        data={
-            "grant_type": "authorization_code",
-            "code": code,
-            "redirect_uri": redirect_uri,
-            "code_verifier": flow.code_verifier,
-            **client_authentication(provider),
-        },
-    )
+    try:
+        response = http.post(
+            provider.metadata.token_endpoint,
+            data={
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": redirect_uri,
+                "code_verifier": flow.code_verifier,
+                **client_authentication(provider),
+            },
+        )
+        body: object = response.json() if response.is_success else None
+    except (httpx.HTTPError, ValueError) as error:
+        logger.info("Code exchange failed", extra={"reason": type(error).__name__})
+        raise AuthenticationError("code exchange failed", reason=RefusalReason.CODE_EXCHANGE_FAILED) from None
     if not response.is_success:
         logger.info("Code exchange refused", extra={"status_code": response.status_code})
-        raise AuthenticationError("code exchange refused")
-    id_token = response.json().get("id_token")
+        raise AuthenticationError("code exchange refused", reason=RefusalReason.CODE_EXCHANGE_REFUSED)
+    if not isinstance(body, dict):
+        logger.info("Code exchange failed", extra={"reason": "answer is not a JSON object"})
+        raise AuthenticationError("code exchange failed", reason=RefusalReason.CODE_EXCHANGE_FAILED)
+    id_token = cast("dict[str, object]", body).get("id_token")
     try:
         if not isinstance(id_token, str):
             raise AuthenticationError("no ID token")
@@ -223,16 +231,16 @@ def finish_sign_in(
         )
     except Exception as error:
         logger.info("ID token refused", extra={"reason": type(error).__name__})
-        raise AuthenticationError("invalid ID token") from None
+        raise AuthenticationError("invalid ID token", reason=RefusalReason.INVALID_ID_TOKEN) from None
     if not secrets.compare_digest(str(claims["nonce"]), flow.nonce):
         logger.info("ID token refused", extra={"reason": "nonce mismatch"})
-        raise AuthenticationError("invalid ID token")
+        raise AuthenticationError("invalid ID token", reason=RefusalReason.INVALID_ID_TOKEN)
 
     subject = claims.get(settings.auth_subject_claim)
     roles = claims.get("roles", [])
     if not isinstance(subject, str) or not subject or not isinstance(roles, list):
         logger.info("ID token refused", extra={"reason": "missing subject or malformed roles"})
-        raise AuthenticationError("invalid ID token")
+        raise AuthenticationError("invalid ID token", reason=RefusalReason.INVALID_ID_TOKEN)
     name = claims.get("name")
     return AuthContext(
         subject=subject,

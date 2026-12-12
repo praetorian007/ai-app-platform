@@ -1,7 +1,10 @@
 """Sign-in, sessions, cross-site request forgery checks and actor types (specs/50-auth.md)."""
 
+import asyncio
+import threading
+import time
 from collections.abc import Generator
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import parse_qs, quote, urlparse
@@ -15,9 +18,10 @@ from sqlalchemy.orm import Session
 
 from ai_app_platform import config
 from ai_app_platform.audit.models import AuditRecord
-from ai_app_platform.auth.context import AccessDeniedError, AuthContext
+from ai_app_platform.auth.context import AccessDeniedError, AuthContext, RefusalReason
 from ai_app_platform.auth.sessions import AuthSession, hash_cookie
 from ai_app_platform.auth.web_sign_in import FLOW_COOKIE, FLOW_LIFETIME_SECONDS, SignInFlow
+from ai_app_platform.logging_config import correlation_id_var
 from ai_app_platform.routes.auth import get_http_client
 from ai_app_platform.settings import PlatformSettings
 from ai_app_platform.testing import API_CLIENT_ID, ISSUER, TEST_ISSUER
@@ -34,10 +38,17 @@ class TokenEndpoint:
         self.requests: list[dict[str, list[str]]] = []
         self.id_token_claims: dict[str, Any] = {}
         self.status_code = 200
+        self.failure: str | None = None  # "unreachable", "not JSON" or "not an object"
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         form = parse_qs(request.content.decode())
         self.requests.append(form)
+        if self.failure == "unreachable":
+            raise httpx.ConnectError("unreachable", request=request)
+        if self.failure == "not JSON":
+            return httpx.Response(200, content=b"<html>not JSON</html>")
+        if self.failure == "not an object":
+            return httpx.Response(200, json=["id_token"])
         if self.status_code != 200:
             return httpx.Response(self.status_code, json={"error": "invalid_grant"})
         return httpx.Response(200, json={"id_token": TEST_ISSUER.sign(self.id_token_claims)})
@@ -387,3 +398,223 @@ class TestAfterAuthentication:
     def test_it_can_refuse_the_request(self, client: TestClient, hook: list[str]) -> None:
         headers = {"Authorization": f"Bearer {TEST_ISSUER(['record.read'], delegated=True, subject='refused')}"}
         assert client.get("/api/v1/records", headers=headers).status_code == 403
+
+
+@dataclass(frozen=True)
+class Refusal:
+    """One call of the on_auth_refused hook: the reason, the caller's subject, whether it ran on the
+    hook's own threads, and the correlation ID its logs carry."""
+
+    reason: RefusalReason
+    subject: str | None
+    on_hook_thread: bool
+    correlation_id: str | None
+
+
+def reasons(calls: list[Refusal]) -> list[RefusalReason]:
+    return [call.reason for call in calls]
+
+
+class TestRefusalReasons:
+    """Each refusal carries its reason to the application's on_auth_refused hook; the caller sees no
+    more than before (config.py, specs/50-auth.md)."""
+
+    @pytest.fixture
+    def calls(self, monkeypatch: pytest.MonkeyPatch) -> list[Refusal]:
+        made: list[Refusal] = []
+
+        def on_auth_refused(request: Request, reason: RefusalReason, caller: AuthContext | None) -> None:
+            made.append(
+                Refusal(
+                    reason,
+                    caller.subject if caller else None,
+                    threading.current_thread().name.startswith("on-auth-refused"),
+                    correlation_id_var.get(),
+                )
+            )
+
+        monkeypatch.setattr(config, "_configuration", replace(config.configuration(), on_auth_refused=on_auth_refused))
+        return made
+
+    @pytest.mark.parametrize(
+        ("headers", "reason"),
+        [
+            ({}, RefusalReason.NO_CREDENTIALS),
+            ({"Cookie": "__Host-session=unknown"}, RefusalReason.NO_CREDENTIALS),
+            ({"Authorization": "Basic abc"}, RefusalReason.MALFORMED_AUTHORIZATION),
+            ({"Authorization": "Bearer not-a-token"}, RefusalReason.INVALID_TOKEN),
+        ],
+    )
+    def test_an_unauthenticated_request(
+        self, client: TestClient, calls: list[Refusal], headers: dict[str, str], reason: RefusalReason
+    ) -> None:
+        response = client.get("/api/v1/records", headers=headers)
+        assert response.status_code == 401
+        assert response.json()["error"]["message"] == "Authentication required"
+        assert reasons(calls) == [reason]
+
+    def test_the_session_endpoint_without_a_session(self, client: TestClient, calls: list[Refusal]) -> None:
+        assert client.get("/api/auth/session").status_code == 401
+        assert reasons(calls) == [RefusalReason.NO_CREDENTIALS]
+
+    def test_a_missing_permission(self, client: TestClient, calls: list[Refusal]) -> None:
+        headers = {"Authorization": f"Bearer {TEST_ISSUER(['record.read'], delegated=True)}"}
+        assert client.post("/api/v1/records", headers=headers, json={"name": "refused"}).status_code == 403
+        assert reasons(calls) == [RefusalReason.MISSING_PERMISSION]
+
+    @pytest.mark.parametrize(
+        ("change", "reason"),
+        [
+            ({"X-CSRF-Token": "wrong"}, RefusalReason.CSRF_TOKEN),
+            ({"Origin": "https://evil.example"}, RefusalReason.ORIGIN),
+        ],
+    )
+    def test_a_forged_request_is_told_from_a_missing_permission(
+        self,
+        client: TestClient,
+        calls: list[Refusal],
+        signed_in: Any,
+        change: dict[str, str],
+        reason: RefusalReason,
+    ) -> None:
+        response = client.post("/api/v1/records", headers={**signed_in(["record.write"]), **change}, json={})
+        assert response.status_code == 403
+        assert response.json()["error"]["message"] == "Not permitted"
+        assert reasons(calls) == [reason]
+
+    def test_the_provider_returns_an_error(
+        self, client: TestClient, token_endpoint: TokenEndpoint, calls: list[Refusal]
+    ) -> None:
+        flow, _ = start(client)
+        response = client.get(
+            "/api/auth/callback",
+            params={"error": "access_denied", "state": flow.state},
+            headers={"Cookie": f"{FLOW_COOKIE}={flow.to_cookie()}"},
+            follow_redirects=False,
+        )
+        assert_failure_page(response, "/records")
+        assert reasons(calls) == [RefusalReason.PROVIDER_ERROR]
+
+    def test_a_second_stale_sign_in(
+        self, client: TestClient, token_endpoint: TokenEndpoint, calls: list[Refusal]
+    ) -> None:
+        flow, _ = start(client)
+        again = restarted_flow(finish(client, replace(flow, started_at=0)))
+        assert reasons(calls) == []
+        assert_failure_page(finish(client, replace(again, started_at=0)), "/records")
+        assert reasons(calls) == [RefusalReason.SIGN_IN_FLOW]
+
+    def test_a_refused_exchange(self, client: TestClient, token_endpoint: TokenEndpoint, calls: list[Refusal]) -> None:
+        flow, _ = start(client)
+        token_endpoint.status_code = 400
+        assert_failure_page(finish(client, flow), "/records")
+        assert reasons(calls) == [RefusalReason.CODE_EXCHANGE_REFUSED]
+
+    def test_an_invalid_id_token(self, client: TestClient, token_endpoint: TokenEndpoint, calls: list[Refusal]) -> None:
+        flow, _ = start(client)
+        token_endpoint.id_token_claims = id_token_claims(flow, nonce="another")
+        assert_failure_page(finish(client, flow), "/records")
+        assert reasons(calls) == [RefusalReason.INVALID_ID_TOKEN]
+
+    @pytest.mark.parametrize("failure", ["unreachable", "not JSON", "not an object"])
+    def test_an_exchange_that_fails_ends_on_the_failure_page_not_a_500(
+        self, client: TestClient, token_endpoint: TokenEndpoint, calls: list[Refusal], failure: str
+    ) -> None:
+        flow, _ = start(client)
+        token_endpoint.failure = failure
+        assert_failure_page(finish(client, flow), "/records")
+        assert reasons(calls) == [RefusalReason.CODE_EXCHANGE_FAILED]
+
+    def test_a_failing_hook_does_not_change_the_answer(
+        self, client: TestClient, token_endpoint: TokenEndpoint, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def on_auth_refused(request: Request, reason: RefusalReason, caller: AuthContext | None) -> None:
+            raise RuntimeError("the security log is unavailable")
+
+        monkeypatch.setattr(config, "_configuration", replace(config.configuration(), on_auth_refused=on_auth_refused))
+        assert client.get("/api/v1/records").status_code == 401
+        flow, _ = start(client)
+        token_endpoint.status_code = 400
+        assert_failure_page(finish(client, flow), "/records")
+
+    def test_the_applications_own_refusal_has_a_reason(self) -> None:
+        assert AccessDeniedError("refused by the application").reason == RefusalReason.APPLICATION
+
+    def test_a_401_names_no_caller(self, client: TestClient, calls: list[Refusal]) -> None:
+        response = client.get("/api/v1/records")
+        assert response.status_code == 401
+        assert calls == [Refusal(RefusalReason.NO_CREDENTIALS, None, True, response.headers["X-Correlation-ID"])]
+
+    def test_a_missing_permission_names_the_caller(self, client: TestClient, calls: list[Refusal]) -> None:
+        headers = {"Authorization": f"Bearer {TEST_ISSUER(['record.read'], delegated=True, subject='person-e')}"}
+        assert client.post("/api/v1/records", headers=headers, json={"name": "refused"}).status_code == 403
+        assert [(call.reason, call.subject, call.on_hook_thread) for call in calls] == [
+            (RefusalReason.MISSING_PERMISSION, "person-e", True)
+        ]
+
+    def test_a_forged_request_names_whose_session_it_used(
+        self, client: TestClient, calls: list[Refusal], signed_in: Any
+    ) -> None:
+        headers = {**signed_in(["record.write"], subject="person-f"), "X-CSRF-Token": "wrong"}
+        assert client.post("/api/v1/records", headers=headers, json={}).status_code == 403
+        assert [(call.reason, call.subject) for call in calls] == [(RefusalReason.CSRF_TOKEN, "person-f")]
+
+    def test_a_forged_sign_out_names_whose_session_it_used(
+        self, client: TestClient, calls: list[Refusal], signed_in: Any
+    ) -> None:
+        headers = {**signed_in(["record.read"], subject="person-g"), "Origin": "https://evil.example"}
+        assert client.post("/api/auth/logout", headers=headers).status_code == 403
+        assert [(call.reason, call.subject) for call in calls] == [(RefusalReason.ORIGIN, "person-g")]
+
+    def test_a_failed_sign_in_names_no_caller(
+        self, client: TestClient, token_endpoint: TokenEndpoint, calls: list[Refusal]
+    ) -> None:
+        flow, _ = start(client)
+        token_endpoint.status_code = 400
+        response = finish(client, flow)
+        assert_failure_page(response, "/records")
+        assert calls == [Refusal(RefusalReason.CODE_EXCHANGE_REFUSED, None, True, response.headers["X-Correlation-ID"])]
+
+
+class TestTheHooksThreads:
+    """The hook runs on a few threads of its own, so a flood of refusals cannot take the shared ones (config.py)."""
+
+    def test_with_no_hook_nothing_is_handed_to_its_threads(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        handed: list[object] = []
+
+        class Recording:
+            def submit(self, *args: object, **kwargs: object) -> None:
+                handed.append(args)
+                raise AssertionError("nothing to hand over")
+
+        monkeypatch.setattr(config, "_hook_threads", Recording())
+        monkeypatch.setattr(config, "_configuration", replace(config.configuration(), on_auth_refused=None))
+        assert client.get("/api/v1/records").status_code == 401
+        assert handed == []
+
+    def test_at_most_hook_threads_calls_run_at_once(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        running = 0
+        most = 0
+        lock = threading.Lock()
+
+        def on_auth_refused(request: Request, reason: RefusalReason, caller: AuthContext | None) -> None:
+            nonlocal running, most
+            with lock:
+                running += 1
+                most = max(most, running)
+            time.sleep(0.05)
+            with lock:
+                running -= 1
+
+        monkeypatch.setattr(config, "_configuration", replace(config.configuration(), on_auth_refused=on_auth_refused))
+        request = Request({"type": "http", "headers": []})
+
+        async def flood() -> None:
+            await asyncio.gather(
+                *(config.report_refusal(request, RefusalReason.INVALID_TOKEN, None) for _ in range(12))
+            )
+
+        asyncio.run(flood())
+        assert most == config.HOOK_THREADS

@@ -4,7 +4,7 @@ This folder holds the platform code every FastAPI application built from the AI 
 
 | Module | What it provides |
 |---|---|
-| `config` | `configure(settings=..., session_factory=..., after_authentication=...)`: what the application gives the platform once, at start-up |
+| `config` | `configure(settings=..., session_factory=..., after_authentication=..., on_auth_refused=...)`: what the application gives the platform once, at start-up |
 | `settings` | `PlatformSettings`, which the application's settings class extends, with the checks deployed environments need |
 | `database` | The declarative `Base` the application's models use, `create_database_engine`, and the Secrets Manager credential provider |
 | `dependencies` | `get_db`, `DbSession`, `authenticate` and `Auth` for FastAPI routes |
@@ -46,7 +46,7 @@ An application:
 
 1. Declares its settings by extending `PlatformSettings`, and its models on `ai_app_platform.database.Base`.
 2. Creates its engine with `create_database_engine(settings)` and a session factory from it.
-3. Calls `ai_app_platform.config.configure(...)` with its settings, session factory and any `after_authentication` hook, adds the platform's middleware and `install_error_handlers(app)`, and includes `routes.health.router` and `routes.auth.router`.
+3. Calls `ai_app_platform.config.configure(...)` with its settings, session factory and any `after_authentication` and `on_auth_refused` hooks (`on_auth_refused` is called for every refused request, whose number anyone can raise, so it must be cheap: a logger or a queue, not a database write each time), adds the platform's middleware and `install_error_handlers(app)`, and includes `routes.health.router` and `routes.auth.router`.
 4. In its first migration, calls `create_platform_tables(entity_types=[...])`.
 
 ## Developing

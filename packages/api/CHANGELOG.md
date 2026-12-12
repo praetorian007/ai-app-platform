@@ -2,6 +2,14 @@
 
 Each version's changes that an application would notice. A breaking change is a new major version.
 
+## 0.11.0
+
+- An inbound `X-Correlation-ID` is kept only when it is 1 to 64 letters, digits, dots, underscores or hyphens. Anything else is replaced with a generated UUID, as a missing one already was, and the request is never refused for it. Before, any value was echoed into the logs and the response, and one over 100 characters failed the request's audited write, as `audit_records.correlation_id` is `String(100)`.
+- Every refusal by authentication, the permission check or the cross-site request forgery check carries a reason, `ai_app_platform.auth.context.RefusalReason`, as the `reason` attribute of `AuthenticationError` and `AccessDeniedError`. A forged request (`csrf_token`, `origin`) is now told from a missing permission (`missing_permission`). Both exceptions take `reason` as a keyword argument; one an application raises without it has the reason `application`. The answers to the caller are unchanged.
+- `configure` takes an optional `on_auth_refused(request, reason, caller)` hook, called with each request the platform refuses: a 401, a 403, or a sign-in that ends on the failure page (`provider_error`, `sign_in_flow`, `code_exchange_refused`, `code_exchange_failed`, `invalid_id_token`). `caller` is the `AuthContext` where one was authenticated, as for a 403 (for a forged request, the person whose session it used), and `None` otherwise. An application uses it to keep its own security events. It runs on four threads of its own (`config.HOOK_THREADS`), not the shared ones routes run on, and further calls wait their turn, so a flood of refused requests slows only refused requests. Anyone can make a request that is refused, so the hook must be cheap: write to a logger or a queue, not one database write for each refusal. With no hook, nothing is done. A hook that raises is logged and does not change the answer.
+- `GET /api/auth/callback` is asynchronous, so waiting for the hook holds no shared thread; the code exchange and the session's creation still run on a worker thread.
+- A code exchange that fails by raising (the token endpoint unreachable or timing out, or a success whose body is not a JSON object) ends on the sign-in failure page with the reason `code_exchange_failed`. Before, it answered 500.
+
 ## 0.10.1
 
 - `TestIssuer`'s key is 3072 bits, from 2048, as Semgrep's registry rules now require of an RSA key. Tokens it signs are validated as before; making the key takes a moment longer, once per test run.

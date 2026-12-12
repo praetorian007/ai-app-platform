@@ -4,7 +4,7 @@ that need the platform's dependencies, routes and handlers working together (spe
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, FastAPI, status
+from fastapi import APIRouter, Depends, FastAPI, Request, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -60,7 +60,7 @@ def list_records(caller: Reader) -> list[str]:
 
 
 @records.post("", status_code=status.HTTP_201_CREATED)
-def create_record(record: NewRecord, caller: Writer, db: DbSession) -> dict[str, str]:
+def create_record(record: NewRecord, caller: Writer, db: DbSession, request: Request) -> dict[str, str]:
     entity_id = uuid.uuid4()
     AuditService().record(
         db,
@@ -69,6 +69,7 @@ def create_record(record: NewRecord, caller: Writer, db: DbSession) -> dict[str,
         action="created",
         actor_id=caller.subject,
         actor_type=caller.actor_type.value,
+        correlation_id=request.state.correlation_id,
     )
     return {"id": str(entity_id)}
 
