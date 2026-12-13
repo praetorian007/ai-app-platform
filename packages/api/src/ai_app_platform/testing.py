@@ -15,6 +15,8 @@ TEST_CLIENT_ID = "test-client"
 # Matches AUTH_INTERNAL_CLIENT_ID in tests/conftest.py, the audience the API expects.
 API_CLIENT_ID = "local-internal-app"
 ISSUER = "https://issuer.test/internal"
+# The tenant (tid) the test issuer's tokens name: a made-up tenant ID, the mock identity provider's default.
+TEST_TENANT = "00000000-0000-4000-8000-00000000a11c"
 
 
 class TestIssuer:
@@ -60,6 +62,7 @@ class TestIssuer:
             "aud": API_CLIENT_ID,
             "sub": subject,
             "oid": subject,
+            "tid": TEST_TENANT,
             "azp": client_id,
             "iat": now,
             "nbf": now,

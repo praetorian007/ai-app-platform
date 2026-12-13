@@ -72,8 +72,9 @@ def _redirect_uri() -> str:
     return origin_of(str(platform_settings().app_public_url)) + CALLBACK_PATH
 
 
-def _set_cookie(response: JSONResponse | RedirectResponse, name: str, value: str, max_age: int) -> None:
+def _set_cookie(response: JSONResponse | RedirectResponse, name: str, value: str, max_age: int | None) -> None:
     # __Host- cookies must be Secure, have Path=/ and no Domain. Browsers treat http://localhost as secure.
+    # With no max_age the cookie has neither Max-Age nor Expires: the browser keeps it while it is open.
     response.set_cookie(name, value, max_age=max_age, path="/", secure=True, httponly=True, samesite="lax")
 
 
@@ -190,7 +191,8 @@ async def callback(
         logger.info("Sign-in return path refused at the callback")
         return_to = "/"
     response = RedirectResponse(origin_of(str(settings.app_public_url)) + return_to, status_code=status.HTTP_302_FOUND)
-    _set_cookie(response, SESSION_COOKIE, cookie_value, settings.session_max_hours * 3600)
+    max_age = None if settings.session_cookie_browser_only else settings.session_max_hours * 3600
+    _set_cookie(response, SESSION_COOKIE, cookie_value, max_age)
     response.delete_cookie(FLOW_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
     return response
 

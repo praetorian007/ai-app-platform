@@ -32,9 +32,15 @@ class PlatformSettings(BaseSettings):
     auth_allowed_issuer_hosts: Annotated[list[str], NoDecode] = ["login.microsoftonline.com", "*.ciamlogin.com"]
     auth_subject_claim: str = "oid"
     auth_client_certificate_secret_arn: str | None = None
+    # How the client assertion is signed: RS256 with both certificate thumbprints, or PS256 naming the
+    # certificate by its SHA-256 thumbprint alone, as Entra ID's certificate credentials page now describes.
+    auth_client_assertion_algorithm: Literal["RS256", "PS256"] = "RS256"
     auth_user_scope: str = "access_as_user"
     session_idle_minutes: PositiveInt = 30
     session_max_hours: PositiveInt = 10
+    # Send the session cookie with no Max-Age or Expires, so the browser is asked to keep it only while it
+    # is open. The session still ends on the server after SESSION_IDLE_MINUTES or SESSION_MAX_HOURS.
+    session_cookie_browser_only: bool = False
 
     database_host: str
     database_port: PositiveInt = 5432
