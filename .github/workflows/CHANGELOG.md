@@ -2,6 +2,10 @@
 
 Each version's changes to the reusable workflows that an application would notice. A breaking change is a new major version.
 
+## 0.6.0
+
+- `deploy-application` takes the optional input `further-services`: a JSON array of objects naming the Terraform outputs that hold each further service's name and task definition family, such as a worker's. Each family gets a new revision with the application's settings, and after the migrations every service, the API first, is updated before any is waited on. The deployment fails unless each rollout completes, and names each service that did not. A `further-services` that is not such an array, or names an output the root does not have, fails the deployment before anything is registered. Without it, only the API's service is updated, as before.
+
 ## 0.5.1
 
 - `image-checks` keeps Trivy's vulnerability database in the GitHub Actions cache, by day, and fetches it in a step of its own, limited to 15 minutes, before the scan. The scan then uses that copy and has its own 15 minutes. Before, a slow download from Trivy's mirror used up the five minutes Trivy gives a whole run by default, and the scan failed with "context deadline exceeded" on an image with no findings. Inputs are unchanged.

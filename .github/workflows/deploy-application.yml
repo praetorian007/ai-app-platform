@@ -1,8 +1,9 @@
 # Deploys a build to one environment (the template's 13-delivery-pipeline.md): copies
 # the image into the environment's repository if it is not there, registers new revisions of every
 # task definition with the image and the application's settings, initialises the database users and
-# runs the migrations, updates the API service, uploads the web build, and checks the health endpoint
-# through CloudFront. Reusable: it holds nothing of one application, and takes its values as inputs.
+# runs the migrations, updates the API service and any further services such as a worker, uploads the
+# web build, and checks the health endpoint through CloudFront. Reusable: it holds nothing of one
+# application, and takes its values as inputs.
 name: Deploy application
 
 on:
@@ -44,6 +45,14 @@ on:
         description: The application's settings for this environment, as a JSON object of names and values; none is secret
         type: string
         required: true
+      further-services:
+        description: >-
+          Further ECS services updated with the API, such as a worker, as a JSON array of objects naming
+          the Terraform outputs that hold each one's service name and task definition family, for
+          example [{"service-output": "worker_service_name", "task-family-output": "worker_task_family"}];
+          empty for none
+        type: string
+        default: "[]"
       health-path:
         description: The path checked through CloudFront after deploying
         type: string
@@ -120,8 +129,26 @@ jobs:
       - name: Register the task definitions
         env:
           APP_SETTINGS_JSON: ${{ inputs.app-settings-json }}
+          FURTHER_SERVICES: ${{ inputs.further-services }}
         run: |
           outputs="$RUNNER_TEMP/outputs.json"
+          # The further services are checked before anything is registered: each names two outputs the
+          # Terraform root has.
+          if ! jq -e 'type == "array" and all(.[]; (."service-output" | type) == "string" and (."task-family-output" | type) == "string")' \
+            <<< "$FURTHER_SERVICES" > /dev/null; then
+            echo "::error::further-services must be a JSON array of objects with service-output and task-family-output"
+            exit 1
+          fi
+          : > "$RUNNER_TEMP/further-services.txt"
+          while IFS=$'\t' read -r service_output family_output; do
+            service="$(jq -r --arg name "$service_output" '.[$name].value // empty' "$outputs")"
+            family="$(jq -r --arg name "$family_output" '.[$name].value // empty' "$outputs")"
+            if [ -z "$service" ] || [ -z "$family" ]; then
+              echo "::error::further-services names $service_output and $family_output, but the Terraform root has no such outputs"
+              exit 1
+            fi
+            echo "$service $family" >> "$RUNNER_TEMP/further-services.txt"
+          done < <(jq -r '.[] | [."service-output", ."task-family-output"] | @tsv' <<< "$FURTHER_SERVICES")
           settings="$(jq -c --arg version "$GITHUB_SHA" '. + {APP_VERSION: $version}' <<< "$APP_SETTINGS_JSON")"
           # Each revision starts from the latest one, keeps its settings from the infrastructure, takes
           # the build's image and, except for the database initialisation, the application's settings.
@@ -139,14 +166,19 @@ jobs:
             aws ecs register-task-definition --cli-input-json "file://$RUNNER_TEMP/$family.json" \
               --query taskDefinition.taskDefinitionArn --output text
           }
+          api_task="$(register "$(jq -r '.api_task_family.value' "$outputs")" true)"
           {
-            echo "API_TASK=$(register "$(jq -r '.api_task_family.value' "$outputs")" true)"
             echo "MIGRATION_TASK=$(register "$(jq -r '.migration_task_family.value' "$outputs")" true)"
             echo "INIT_TASK=$(register "$(jq -r '.database_init_task_family.value' "$outputs")" false)"
           } >> "$GITHUB_ENV"
           for family in $(jq -r '.job_task_families.value[]' "$outputs"); do
             register "$family" true > /dev/null
           done
+          # The services to update after the migrations, each with its new revision: the API first.
+          echo "$(jq -r '.api_service_name.value' "$outputs") $api_task" > "$RUNNER_TEMP/services.txt"
+          while read -r service family; do
+            echo "$service $(register "$family" true < /dev/null)" >> "$RUNNER_TEMP/services.txt"
+          done < "$RUNNER_TEMP/further-services.txt"
 
       - name: Initialise the database users and migrate
         run: |
@@ -169,20 +201,26 @@ jobs:
           run_task "$INIT_TASK"
           run_task "$MIGRATION_TASK"
 
-      - name: Update the API service
+      # Every service is updated before any is waited on, so a worker and the API change to the release
+      # together; the deployment fails unless each rollout completes.
+      - name: Update the services
         run: |
-          outputs="$RUNNER_TEMP/outputs.json"
-          cluster="$(jq -r '.ecs_cluster_name.value' "$outputs")"
-          service="$(jq -r '.api_service_name.value' "$outputs")"
-          aws ecs update-service --cluster "$cluster" --service "$service" --task-definition "$API_TASK" > /dev/null
-          aws ecs wait services-stable --cluster "$cluster" --services "$service"
-          # The circuit breaker rolls a failed deployment back, which also ends as stable.
-          state="$(aws ecs describe-services --cluster "$cluster" --services "$service" \
-            --query "services[0].deployments[?taskDefinition=='$API_TASK'].rolloutState | [0]" --output text)"
-          if [ "$state" != "COMPLETED" ]; then
-            echo "::error::The API deployment did not complete ($state); the circuit breaker rolled it back"
-            exit 1
-          fi
+          cluster="$(jq -r '.ecs_cluster_name.value' "$RUNNER_TEMP/outputs.json")"
+          while read -r service task; do
+            aws ecs update-service --cluster "$cluster" --service "$service" --task-definition "$task" < /dev/null > /dev/null
+          done < "$RUNNER_TEMP/services.txt"
+          failed=0
+          while read -r service task; do
+            aws ecs wait services-stable --cluster "$cluster" --services "$service" < /dev/null
+            # The circuit breaker rolls a failed deployment back, which also ends as stable.
+            state="$(aws ecs describe-services --cluster "$cluster" --services "$service" \
+              --query "services[0].deployments[?taskDefinition=='$task'].rolloutState | [0]" --output text < /dev/null)"
+            if [ "$state" != "COMPLETED" ]; then
+              echo "::error::The deployment of $service did not complete ($state); the circuit breaker rolled it back"
+              failed=1
+            fi
+          done < "$RUNNER_TEMP/services.txt"
+          exit "$failed"
 
       - name: Upload the web build
         run: |

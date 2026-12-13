@@ -2,6 +2,14 @@
 
 Each version's changes that an application would notice. A breaking change is a new major version.
 
+## 0.3.0
+
+Support for a worker, an ECS service that serves no requests, as the template's pattern for asynchronous work describes. Nothing changes for a service behind a load balancer.
+
+- `ecs-service`: `target_group_arn`, `container_name` and `container_port` are optional, given together or not at all. Without them the service registers in no target group and has no health-check grace period.
+- `service-security-groups`: with the new input `worker = true`, a worker's group with no ingress, out to the database and HTTPS only, which the database admits on its port. Its ID is the new output `worker_id`, null otherwise.
+- `service-alarms`: `load_balancer_arn_suffix`, `target_group_arn_suffix` and `response_time_seconds` are optional, given together or not at all. Without them only the running-task, CPU and memory alarms are created, and `alarm_names` names those three. The server-error and response-time alarms are now counted. Terraform moves an existing service's two alarms to their new addresses itself, so a plan replaces neither.
+
 ## 0.2.0
 
 - `ecr-repository`: the new input `pull_role_arns` names IAM roles, such as other accounts' deploy roles, that may pull the repository's images. The repository's policy grants them `ecr:BatchCheckLayerAvailability`, `ecr:BatchGetImage` and `ecr:GetDownloadUrlForLayer` and nothing else; each role still needs `ecr:GetAuthorizationToken` in its own policy. Without any, the repository has no policy, as before.

@@ -19,13 +19,20 @@ variable "desired_count" {
 }
 
 variable "load_balancer_arn_suffix" {
-  description = "The load balancer's ARN suffix, as CloudWatch names it."
+  description = "The load balancer's ARN suffix, as CloudWatch names it; null, with target_group_arn_suffix and response_time_seconds, for a worker that serves no requests."
   type        = string
+  default     = null
 }
 
 variable "target_group_arn_suffix" {
-  description = "The service's target group ARN suffix, as CloudWatch names it."
+  description = "The service's target group ARN suffix, as CloudWatch names it; null without a load balancer."
   type        = string
+  default     = null
+
+  validation {
+    condition     = (var.target_group_arn_suffix == null) == (var.load_balancer_arn_suffix == null)
+    error_message = "target_group_arn_suffix is given with load_balancer_arn_suffix, and only then."
+  }
 }
 
 variable "alarm_topic_arn" {
@@ -46,6 +53,12 @@ variable "server_errors" {
 }
 
 variable "response_time_seconds" {
-  description = "The p95 response time, in seconds, that raises an alarm after 15 minutes."
+  description = "The p95 response time, in seconds, that raises an alarm after 15 minutes; null without a load balancer."
   type        = number
+  default     = null
+
+  validation {
+    condition     = (var.response_time_seconds == null) == (var.load_balancer_arn_suffix == null)
+    error_message = "response_time_seconds is given with load_balancer_arn_suffix, and only then."
+  }
 }

@@ -3,6 +3,11 @@
 #   load balancer  in: HTTPS from CloudFront only     out: the tasks on the container port
 #   tasks          in: the container port from the LB  out: the database; HTTPS to AWS and issuers
 #   database       in: its port from the tasks only    out: none
+#                      (and from the worker, if any)
+#   worker         in: none                           out: the database; HTTPS to AWS and issuers
+#
+# The worker group is for a service that serves no requests, such as a queue worker (the template's
+# 10-architecture.md, Background processing): nothing may connect to it.
 data "aws_ec2_managed_prefix_list" "load_balancer_sources" {
   name = var.load_balancer_source_prefix_list
 }
@@ -80,4 +85,43 @@ resource "aws_vpc_security_group_ingress_rule" "database_from_tasks" {
   from_port                    = var.database_port
   to_port                      = var.database_port
   referenced_security_group_id = aws_security_group.tasks.id
+}
+
+resource "aws_security_group" "worker" {
+  count       = var.worker ? 1 : 0
+  name        = "${var.name}-worker"
+  description = "A worker that serves no requests: reached by nothing"
+  vpc_id      = var.vpc_id
+}
+
+resource "aws_vpc_security_group_egress_rule" "worker_to_database" {
+  count                        = var.worker ? 1 : 0
+  security_group_id            = aws_security_group.worker[0].id
+  description                  = "To the database"
+  ip_protocol                  = "tcp"
+  from_port                    = var.database_port
+  to_port                      = var.database_port
+  referenced_security_group_id = aws_security_group.database.id
+}
+
+# As for the tasks: AWS service endpoints, such as the queue's, have no fixed addresses (AWS-0104).
+#trivy:ignore:AWS-0104
+resource "aws_vpc_security_group_egress_rule" "worker_https_out" {
+  count             = var.worker ? 1 : 0
+  security_group_id = aws_security_group.worker[0].id
+  description       = "HTTPS to AWS services and the identity providers"
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
+  cidr_ipv4         = "0.0.0.0/0"
+}
+
+resource "aws_vpc_security_group_ingress_rule" "database_from_worker" {
+  count                        = var.worker ? 1 : 0
+  security_group_id            = aws_security_group.database.id
+  description                  = "From the worker"
+  ip_protocol                  = "tcp"
+  from_port                    = var.database_port
+  to_port                      = var.database_port
+  referenced_security_group_id = aws_security_group.worker[0].id
 }

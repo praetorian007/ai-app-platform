@@ -12,3 +12,8 @@ output "database_id" {
   description = "The database's security group."
   value       = aws_security_group.database.id
 }
+
+output "worker_id" {
+  description = "The worker's security group; null unless worker is true."
+  value       = one(aws_security_group.worker[*].id)
+}
