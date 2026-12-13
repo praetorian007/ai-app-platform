@@ -2,6 +2,12 @@
 
 Each version's changes that an application would notice. A breaking change is a new major version.
 
+## 0.13.0
+
+- The migration helpers take a `schema`, for an application that keeps its tables in a named schema: `create_platform_tables(schema=...)`, `grant_runtime(..., schema=...)`, `revoke_runtime(..., schema=...)`, `add_platform_change_stamps(schema=...)` and `drop_platform_change_stamps(schema=...)`. The schema must already exist. With a schema, `grant_runtime` also gives the runtime user `USAGE` on it, which `revoke_runtime` leaves in place. Without one, each helper does what it did before. The platform's models name no schema: the application's session factory places them in its schema with SQLAlchemy's `schema_translate_map`.
+- `create_platform_tables(audit_records=False)` creates `auth_sessions` alone, for an application that keeps its audit trail elsewhere. It refuses `entity_types`, which are for `audit_records`, and such an application calls none of the later helpers that change `audit_records`.
+- `runtime_revoke_sql` is new, alongside `runtime_grant_sql`. Both quote the names they are given, doubling any double quote in them.
+
 ## 0.12.0
 
 - `GET /api/auth/session` returns the signed-in person's `subject` (the claim `AUTH_SUBJECT_CLAIM` names, Entra ID's object ID), as `AuthContext` carries it. The web platform package 0.3.0 reads it. An application whose web interface uses a generated client regenerates its OpenAPI document.

@@ -10,6 +10,10 @@ The platform's own tables are created by the application's migrations, not the p
 application's first migration calls `create_platform_tables`, then each later version's helper in
 order (`add_platform_change_stamps`). An application already past its first migration calls a new
 version's helper from a new migration.
+
+Each helper takes a `schema`: an application that keeps its tables in a named schema, rather than the
+database's search path, names it. The platform's models name no schema, so the application's session
+factory places them with SQLAlchemy's `schema_translate_map` (`{None: "its_schema"}`).
 """
 
 from collections.abc import Sequence
@@ -51,54 +55,77 @@ def runtime_role(migrator: str) -> str:
     return migrator.removesuffix(MIGRATOR_SUFFIX) + RUNTIME_SUFFIX
 
 
-def runtime_grant_sql(table: str, role: str, access: RuntimeAccess | None = None) -> str:
-    """The GRANT statement giving `role` its privileges on `table`.
+def quote_name(name: str) -> str:
+    """`name` as a quoted SQL identifier, any double quote in it doubled."""
+    return '"' + name.replace('"', '""') + '"'
+
+
+def table_name(table: str, schema: str | None = None) -> str:
+    """`table` quoted, and qualified by `schema` when one is named."""
+    return f"{quote_name(schema)}.{quote_name(table)}" if schema else quote_name(table)
+
+
+def runtime_grant_sql(table: str, role: str, access: RuntimeAccess | None = None, schema: str | None = None) -> str:
+    """The GRANT statement giving `role` its privileges on `table`, in `schema` if one is named.
 
     `access` defaults to append-only for the platform's append-only tables and read and write for the rest.
-    A platform append-only table cannot be given any other access.
+    A platform append-only table cannot be given any other access, in whichever schema it is.
     """
     if table in APPEND_ONLY_TABLES:
         if access not in (None, RuntimeAccess.APPEND_ONLY):
             raise ValueError(f"{table} is append-only, so it cannot be {access}")
         access = RuntimeAccess.APPEND_ONLY
     privileges = PRIVILEGES[access or RuntimeAccess.READ_WRITE]
-    return f'GRANT {privileges} ON TABLE "{table}" TO "{role}"'
+    return f"GRANT {privileges} ON TABLE {table_name(table, schema)} TO {quote_name(role)}"
 
 
-def grant_runtime(*tables: str, access: RuntimeAccess | None = None) -> None:
+def runtime_revoke_sql(table: str, role: str, schema: str | None = None) -> str:
+    """The REVOKE statement taking all of `role`'s privileges on `table`, in `schema` if one is named."""
+    return f"REVOKE ALL ON TABLE {table_name(table, schema)} FROM {quote_name(role)}"
+
+
+def grant_runtime(*tables: str, access: RuntimeAccess | None = None, schema: str | None = None) -> None:
     """Give the runtime user exactly `access` on `tables`. Call from a migration's upgrade().
 
     Any earlier grant on the tables is revoked first, so a later migration changes a table's access, for
     example from read-only to append-only, by calling this again, and its downgrade() by calling it with
-    the earlier access.
+    the earlier access. With a `schema`, the tables are in that schema, and the runtime user is also given
+    `USAGE` on it, without which it can reach none of them; `revoke_runtime` leaves that in place.
     """
     migrator = op.get_bind().execute(text("SELECT current_user")).scalar_one()
     role = runtime_role(migrator)
-    for table in tables:
-        grant = runtime_grant_sql(table, role, access)
-        # The table names come from the migration code and the role from the database, never from input.
+    if schema:
+        # The schema comes from the migration code and the role from the database, never from input.
         # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query  # noqa: E501
-        op.execute(f'REVOKE ALL ON TABLE "{table}" FROM "{role}"')
-        op.execute(grant)
+        op.execute(f"GRANT USAGE ON SCHEMA {quote_name(schema)} TO {quote_name(role)}")
+    for table in tables:
+        op.execute(runtime_revoke_sql(table, role, schema))
+        op.execute(runtime_grant_sql(table, role, access, schema))
 
 
-def revoke_runtime(*tables: str) -> None:
-    """Revoke the runtime user's privileges on `tables`. Call from a migration's downgrade()."""
+def revoke_runtime(*tables: str, schema: str | None = None) -> None:
+    """Revoke the runtime user's privileges on `tables`, in `schema` if one is named. Call from a
+    migration's downgrade()."""
     migrator = op.get_bind().execute(text("SELECT current_user")).scalar_one()
     role = runtime_role(migrator)
     for table in tables:
-        # The table names come from the migration code and the role from the database, never from input.
-        # nosemgrep: python.lang.security.audit.formatted-sql-query.formatted-sql-query, python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query  # noqa: E501
-        op.execute(f'REVOKE ALL ON TABLE "{table}" FROM "{role}"')
+        op.execute(runtime_revoke_sql(table, role, schema))
 
 
-def create_platform_tables(entity_types: Sequence[str] | None = None) -> None:
+def create_platform_tables(
+    entity_types: Sequence[str] | None = None, *, schema: str | None = None, audit_records: bool = True
+) -> None:
     """Create the platform's tables, `auth_sessions` and `audit_records`, with the runtime user's grants.
 
     Call from a new application's first migration's upgrade(). The schema is written out here, as a
     migration's is, and is the platform's version 1: a later change to it comes with its own helper.
-    `entity_types`, if given, are the only entity types `audit_records` accepts.
+    `entity_types`, if given, are the only entity types `audit_records` accepts. `schema`, if given, is
+    where the tables are created, and must already exist. With `audit_records=False` only `auth_sessions`
+    is created, for an application that keeps its audit trail elsewhere; it then names no entity types
+    and calls none of the later helpers that change `audit_records`.
     """
+    if not audit_records and entity_types:
+        raise ValueError("entity types are for audit_records, which is not being created")
     op.create_table(
         "auth_sessions",
         sa.Column("id", postgresql.UUID(as_uuid=True), server_default=sa.text("gen_random_uuid()"), nullable=False),
@@ -116,8 +143,12 @@ def create_platform_tables(entity_types: Sequence[str] | None = None) -> None:
         sa.PrimaryKeyConstraint("id", name="pk_auth_sessions"),
         sa.UniqueConstraint("token_hash", name="uq_auth_sessions_token_hash"),
         sa.CheckConstraint("provider IN ('internal')", name="ck_auth_sessions_provider"),
+        schema=schema,
     )
-    op.create_index("ix_auth_sessions_expires_at", "auth_sessions", ["expires_at"])
+    op.create_index("ix_auth_sessions_expires_at", "auth_sessions", ["expires_at"], schema=schema)
+    if not audit_records:
+        grant_runtime("auth_sessions", schema=schema)
+        return
 
     actor_types = ", ".join(f"'{actor_type.value}'" for actor_type in ActorType)
     audit_constraints = [sa.CheckConstraint(f"actor_type IN ({actor_types})", name="ck_audit_records_actor_type")]
@@ -144,34 +175,38 @@ def create_platform_tables(entity_types: Sequence[str] | None = None) -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.PrimaryKeyConstraint("id", name="pk_audit_records"),
         *audit_constraints,
+        schema=schema,
     )
-    op.create_index("ix_audit_records_entity", "audit_records", ["entity_type", "entity_id"])
-    op.create_index("ix_audit_records_actor_id", "audit_records", ["actor_id"])
-    op.create_index("ix_audit_records_action", "audit_records", ["action"])
-    op.create_index("ix_audit_records_created_at", "audit_records", ["created_at"])
+    op.create_index("ix_audit_records_entity", "audit_records", ["entity_type", "entity_id"], schema=schema)
+    op.create_index("ix_audit_records_actor_id", "audit_records", ["actor_id"], schema=schema)
+    op.create_index("ix_audit_records_action", "audit_records", ["action"], schema=schema)
+    op.create_index("ix_audit_records_created_at", "audit_records", ["created_at"], schema=schema)
     op.create_index(
         "ix_audit_records_correlation_id",
         "audit_records",
         ["correlation_id"],
+        schema=schema,
         postgresql_where=sa.text("correlation_id IS NOT NULL"),
     )
-    grant_runtime("auth_sessions", "audit_records")
+    grant_runtime("auth_sessions", "audit_records", schema=schema)
 
 
-def add_platform_change_stamps() -> None:
+def add_platform_change_stamps(*, schema: str | None = None) -> None:
     """Version 2 of the platform's tables: `audit_records` gains `updated_at`, as every table has one.
 
     The template's NFR-DAT-01: a record holds when it was created and when it was last changed, equal
     until its first change. An audit record never changes, so its `updated_at` is its `created_at`.
-    Call from a migration's upgrade(), after `create_platform_tables`.
+    Call from a migration's upgrade(), after `create_platform_tables`, with the same `schema`.
     """
     op.add_column(
         "audit_records",
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        schema=schema,
     )
-    op.execute("UPDATE audit_records SET updated_at = created_at")
+    audit = sa.table("audit_records", sa.column("updated_at"), sa.column("created_at"), schema=schema)
+    op.execute(audit.update().values(updated_at=audit.c.created_at))
 
 
-def drop_platform_change_stamps() -> None:
+def drop_platform_change_stamps(*, schema: str | None = None) -> None:
     """Undo `add_platform_change_stamps`. Call from the same migration's downgrade()."""
-    op.drop_column("audit_records", "updated_at")
+    op.drop_column("audit_records", "updated_at", schema=schema)
