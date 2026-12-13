@@ -4,7 +4,9 @@
 # tagged commit before anything is published.
 #
 # - API platform: installed by uv from the tag; its wheel and source are attached to the release.
-# - Web platform: published to GitHub Packages.
+# - Web platform: published to the npm registry by trusted publishing, with provenance, and installed
+#   from there with no credential; the same file is published to GitHub Packages and attached to the
+#   release.
 # - Mock identity provider: built, scanned with Trivy, and pushed to GitHub Container Registry.
 # - Terraform modules: used by their git source at the commit the tag names, which the release records.
 # - Reusable workflows: called at the tag's commit SHA, which the release records.
@@ -12,7 +14,8 @@
 # The Terraform modules and the workflows declare no version in a file: their version is the latest
 # entry in their changelog.
 #
-# Each publishes with this run's own token; no secret is stored.
+# Each publishes with this run's own token or, for the npm registry, its OIDC identity; no secret is
+# stored.
 name: Release
 
 on:
@@ -142,6 +145,9 @@ jobs:
     permissions:
       contents: write
       packages: write
+      # npm's trusted publishing: the run's OIDC identity publishes to the npm registry, and npm records
+      # provenance for it, so no npm token is stored.
+      id-token: write
     defaults:
       run:
         working-directory: packages/web
@@ -150,7 +156,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # GitHub Packages publishes an npm package only under its owner's scope, in lower case.
+      # GitHub Packages publishes an npm package only under its owner's scope, in lower case. The npm
+      # registry's scope of the same name belongs to the owner's npm account.
       - name: Match the package's scope to this repository's owner
         id: package
         run: |
@@ -160,14 +167,12 @@ jobs:
             echo "::error::package.json names $name, but this repository's owner publishes only under $scope"
             exit 1
           fi
-          echo "scope=$scope" >> "$GITHUB_OUTPUT"
           echo "name=$name" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: packages/web/.nvmrc
-          registry-url: https://npm.pkg.github.com
-          scope: ${{ steps.package.outputs.scope }}
+          registry-url: https://registry.npmjs.org
 
       - name: Install from the lock file
         run: npm ci --ignore-scripts
@@ -175,21 +180,56 @@ jobs:
       - name: Build
         run: npm run build
 
+      # Packed once: the same file goes to the npm registry, to GitHub Packages and onto the release.
+      - name: Pack
+        id: pack
+        run: |
+          npm pack --ignore-scripts --json > "$RUNNER_TEMP/pack.json"
+          filename=$(node -p 'require(process.argv[1])[0].filename' "$RUNNER_TEMP/pack.json")
+          integrity=$(node -p 'require(process.argv[1])[0].integrity' "$RUNNER_TEMP/pack.json")
+          echo "filename=$filename" >> "$GITHUB_OUTPUT"
+          echo "integrity=$integrity" >> "$GITHUB_OUTPUT"
+
+      # Trusted publishing, set up on npmjs.com for this repository and this workflow file. --provenance
+      # makes the publish fail, rather than go ahead without it, if npm cannot record where it was built.
+      - name: Publish to the npm registry
+        env:
+          TARBALL: ${{ steps.pack.outputs.filename }}
+        run: npm publish --ignore-scripts --access public --provenance "./$TARBALL"
+
+      # GitHub Packages, for applications that installed from it before the npm registry. Its address and
+      # a reference to the run's token are given in a file of its own; the token itself is in the variable.
       - name: Publish to GitHub Packages
         env:
           NODE_AUTH_TOKEN: ${{ github.token }}
-        run: npm publish --ignore-scripts
+          TARBALL: ${{ steps.pack.outputs.filename }}
+        run: |
+          # shellcheck disable=SC2016  # npm expands the variable, so the token is never written out
+          printf '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}\n' > "$RUNNER_TEMP/github-packages.npmrc"
+          npm publish --ignore-scripts --userconfig "$RUNNER_TEMP/github-packages.npmrc" \
+            --registry https://npm.pkg.github.com "./$TARBALL"
 
-      - name: Create the release
+      - name: Create the release, with the tarball attached
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           VERSION: ${{ needs.version.outputs.version }}
           PACKAGE: ${{ steps.package.outputs.name }}
+          TARBALL: ${{ steps.pack.outputs.filename }}
+          INTEGRITY: ${{ steps.pack.outputs.integrity }}
         run: |
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "Web platform $VERSION" \
-            --notes "Published as \`$PACKAGE@$VERSION\` in GitHub Packages. See [packages/web/CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/packages/web/CHANGELOG.md) and [how to install it](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/packages/web/README.md#installing-it)."
+          notes=$(cat <<NOTES
+          Published to the npm registry, with provenance, as \`$PACKAGE@$VERSION\`. Install it with no credential:
+
+          \`\`\`bash
+          npm install --save-exact $PACKAGE@$VERSION
+          \`\`\`
+
+          Its integrity is \`$INTEGRITY\`, and \`npm audit signatures\` checks its provenance. The same file is attached here and published to GitHub Packages. See [packages/web/CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/packages/web/CHANGELOG.md) and [how to install it](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/packages/web/README.md#installing-it).
+          NOTES
+          )
+          gh release create "$TAG" "$TARBALL" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Web platform $VERSION" --notes "$notes"
 
   mock-idp-checks:
     name: Mock identity provider

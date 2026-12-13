@@ -19,46 +19,17 @@ React and React Router are peer dependencies: the application provides them, so 
 
 `{platform-owner}` stands for the owner of this repository, in lower case ([README](../../README.md#packages)).
 
-The package is in GitHub Packages, whose npm registry needs a token to read even a public package. No token is ever written into the application's repository.
-
-1. In the application's web folder, an `.npmrc` that says where the scope's packages come from:
-
-   ```ini
-   @{platform-owner}:registry=https://npm.pkg.github.com
-   ```
-
-2. Then `npm install @{platform-owner}/ai-app-platform-web@0.1.0 react react-router`.
-
-**On a developer's machine,** npm reads a personal access token (classic) that has only the `read:packages` scope from an environment variable, so the token is never written to a file. The user's own `~/.npmrc` refers to the variable:
-
-```ini
-//npm.pkg.github.com/:_authToken=${GITHUB_PACKAGES_TOKEN}
-```
-
-The token itself is held in the operating system's credential store and set in the variable only for the command that needs it, as the standard's developer setup guide describes (`docs/developer-setup.md` in `ai-app-standard`, "Access the platform packages"):
+Each `web-v{version}` release is published to the npm registry by trusted publishing, with provenance, and installs with no credential, as the API package and the mock identity provider's image do. In the application's web folder:
 
 ```bash
-GITHUB_PACKAGES_TOKEN=$(gh_packages_token) npm --prefix apps/web ci
+npm install --save-exact @{platform-owner}/ai-app-platform-web@{version} react react-router
 ```
 
-**In the application's pipelines,** the run's own token reads the package. The job needs `packages: read`, and `actions/setup-node` writes the registry setting:
+`package-lock.json` holds the package's integrity, which the release notes also give. `npm audit signatures` checks that the installed version was published from this repository's release workflow. No `.npmrc` entry, token or `packages: read` permission is needed, on a developer's machine, in a container build or in a pipeline. Dependabot proposes upgrades as for any other npm package; read the [changelog](CHANGELOG.md) before taking one.
 
-```yaml
-permissions:
-  contents: read
-  packages: read
-steps:
-  - uses: actions/setup-node@... # pinned
-    with:
-      node-version-file: apps/web/.nvmrc
-      registry-url: https://npm.pkg.github.com
-      scope: "@{platform-owner}"
-  - run: npm ci
-    env:
-      NODE_AUTH_TOKEN: ${{ github.token }}
-```
+**An application that installed it from GitHub Packages** removes the `@{platform-owner}:registry=https://npm.pkg.github.com` line from its `.npmrc`, the `packages: read` permission, `NODE_AUTH_TOKEN` and any `github-packages-scope` input from its workflow jobs, then installs the version again from the npm registry so that its lock file names it there. Each developer removes the token, as the standard's developer setup guide describes (`docs/developer-setup.md` in `ai-app-standard`, "Access the platform packages").
 
-If the package is private, the application's repository also needs read access in the package's settings, under "Manage Actions access". To upgrade, install the new version and read the [changelog](CHANGELOG.md).
+**Elsewhere.** The same file is attached to each release as `{platform-owner}-ai-app-platform-web-{version}.tgz` and installs by its address, and is published to GitHub Packages, whose npm registry needs a token to read even a public package. Versions before 0.3.1 are in GitHub Packages, and 0.3.0 in the npm registry without provenance.
 
 ## Using it
 
