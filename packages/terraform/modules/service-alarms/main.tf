@@ -1,9 +1,11 @@
-# The alarms for a web service on ECS behind a load balancer (the template's 12-aws-deployment.md#monitoring),
-# from AWS's recommended set: fewer running tasks than wanted, sustained CPU or memory use, server
-# errors and slow responses. Each notifies the topic when it fires and when it clears.
+# The alarms for a service on ECS (the template's 12-aws-deployment.md#monitoring), from AWS's
+# recommended set: fewer running tasks than wanted and sustained CPU or memory use, and, for a service
+# behind a load balancer, server errors and slow responses. A worker that serves no requests has the
+# first three alone. Each notifies the topic when it fires and when it clears.
 locals {
-  actions = [var.alarm_topic_arn]
-  service = { ClusterName = var.cluster_name, ServiceName = var.service_name }
+  actions              = [var.alarm_topic_arn]
+  service              = { ClusterName = var.cluster_name, ServiceName = var.service_name }
+  behind_load_balancer = var.load_balancer_arn_suffix != null
 }
 
 resource "aws_cloudwatch_metric_alarm" "running_tasks" {
@@ -55,6 +57,7 @@ resource "aws_cloudwatch_metric_alarm" "memory" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "server_errors" {
+  count               = local.behind_load_balancer ? 1 : 0
   alarm_name          = "${var.name}-server-errors"
   alarm_description   = "${var.service_name} returned over ${var.server_errors} 5xx responses in 5 minutes"
   namespace           = "AWS/ApplicationELB"
@@ -71,6 +74,7 @@ resource "aws_cloudwatch_metric_alarm" "server_errors" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "response_time" {
+  count               = local.behind_load_balancer ? 1 : 0
   alarm_name          = "${var.name}-response-time"
   alarm_description   = "${var.service_name}'s p95 response time has been over ${var.response_time_seconds} seconds for 15 minutes"
   namespace           = "AWS/ApplicationELB"

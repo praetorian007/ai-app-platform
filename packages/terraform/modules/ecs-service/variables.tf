@@ -29,16 +29,29 @@ variable "security_group_ids" {
 }
 
 variable "target_group_arn" {
-  description = "The load balancer target group the tasks register in."
+  description = "The load balancer target group the tasks register in; null, with container_name and container_port, for a worker that serves no requests."
   type        = string
+  default     = null
 }
 
 variable "container_name" {
-  description = "The container the load balancer forwards to."
+  description = "The container the load balancer forwards to; null without a target group."
   type        = string
+  default     = null
+
+  validation {
+    condition     = (var.container_name == null) == (var.target_group_arn == null)
+    error_message = "container_name is given with target_group_arn, and only then."
+  }
 }
 
 variable "container_port" {
-  description = "The port the load balancer forwards to."
+  description = "The port the load balancer forwards to; null without a target group."
   type        = number
+  default     = null
+
+  validation {
+    condition     = (var.container_port == null) == (var.target_group_arn == null)
+    error_message = "container_port is given with target_group_arn, and only then."
+  }
 }

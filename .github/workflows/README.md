@@ -241,7 +241,7 @@ This workflow builds the application once (the template's 13-delivery-pipeline.m
 
 ### deploy-application
 
-This workflow deploys a build to one environment (the template's 13-delivery-pipeline.md): copies the image into the environment's repository if it is not there, registers new revisions of every task definition with the image and the application's settings, initialises the database users and runs the migrations, updates the API service, uploads the web build, and checks the health endpoint through CloudFront.
+This workflow deploys a build to one environment (the template's 13-delivery-pipeline.md): copies the image into the environment's repository if it is not there, registers new revisions of every task definition with the image and the application's settings, initialises the database users and runs the migrations, updates the API service and any further services, such as a worker, uploads the web build, and checks the health endpoint through CloudFront.
 
 **Caller grants:** `actions: read`, `contents: read`, `id-token: write`.
 
@@ -256,6 +256,7 @@ This workflow deploys a build to one environment (the template's 13-delivery-pip
 | `state-key` | Yes |  | The environment's state file in the bucket |
 | `build-run-id` | No |  | The run that built the release to deploy; empty for this run |
 | `app-settings-json` | Yes |  | The application's settings for this environment, as a JSON object of names and values; none is secret |
+| `further-services` | No | `[]` | Further ECS services updated with the API, such as a worker, as a JSON array of objects naming the Terraform outputs that hold each one's service name and task definition family, for example `[{"service-output": "worker_service_name", "task-family-output": "worker_task_family"}]` |
 | `health-path` | No | `/api/health` | The path checked through CloudFront after deploying |
 | `terraform-image` | No | pinned image | The Terraform image, pinned by digest |
 
@@ -287,6 +288,8 @@ Both workflows run `terraform output -json` in the application's Terraform root 
 | `web_bucket_name` | string | The bucket each web build is uploaded to |
 | `cloudfront_distribution_id` | string | The distribution invalidated after an upload |
 | `public_url` | string | The address people use; `/api/health` (or `health-path`) is checked through it after a deployment |
+
+**Further services.** An application with a worker or another service gives `further-services`, naming the outputs of its own that hold each service's name and task definition family; only the outputs it names are read. Each family gets a new revision with the application's settings, as the API's does, and the migrations run before any service is updated. Every service is then updated, the API first, before any is waited on, so they change to the release together. The deployment fails, after waiting on them all, unless each service's rollout completes. The deploy role must be allowed to update each service and register each family.
 
 **Task definitions.** Terraform creates the first revision of each family; `deploy-application` registers the next ones. Each new revision starts from the latest, keeps its roles, network mode, CPU, memory and platform, and sets every container's image to the build's. Except for the database initialisation task, each container's environment is the latest revision's, overlaid with `app-settings-json` and `APP_VERSION` set to the commit SHA. No setting in `app-settings-json` is secret. Secrets reach a container either through the task definition's `secrets`, from Secrets Manager, which each new revision keeps, or as a Secrets Manager ARN in its settings, which the API reads at run time.
 

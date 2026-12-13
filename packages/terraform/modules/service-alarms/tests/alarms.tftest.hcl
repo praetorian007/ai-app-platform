@@ -21,8 +21,8 @@ run "every_alarm_notifies_the_topic" {
         aws_cloudwatch_metric_alarm.running_tasks,
         aws_cloudwatch_metric_alarm.cpu,
         aws_cloudwatch_metric_alarm.memory,
-        aws_cloudwatch_metric_alarm.server_errors,
-        aws_cloudwatch_metric_alarm.response_time,
+        aws_cloudwatch_metric_alarm.server_errors[0],
+        aws_cloudwatch_metric_alarm.response_time[0],
       ] : alarm.alarm_actions == toset([var.alarm_topic_arn]) && alarm.ok_actions == toset([var.alarm_topic_arn])
     ])
     error_message = "Every alarm must notify the topic when it fires and when it clears."
@@ -39,7 +39,64 @@ run "every_alarm_notifies_the_topic" {
   }
 
   assert {
-    condition     = aws_cloudwatch_metric_alarm.response_time.extended_statistic == "p95" && aws_cloudwatch_metric_alarm.response_time.threshold == 0.5
+    condition     = aws_cloudwatch_metric_alarm.response_time[0].extended_statistic == "p95" && aws_cloudwatch_metric_alarm.response_time[0].threshold == 0.5
     error_message = "The response-time alarm must watch p95 against the target."
   }
+}
+
+run "a_worker_is_watched_for_tasks_cpu_and_memory" {
+  command = plan
+
+  variables {
+    name                     = "app-dev-worker"
+    service_name             = "app-dev-worker"
+    desired_count            = 1
+    load_balancer_arn_suffix = null
+    target_group_arn_suffix  = null
+    response_time_seconds    = null
+  }
+
+  assert {
+    condition     = length(aws_cloudwatch_metric_alarm.server_errors) == 0 && length(aws_cloudwatch_metric_alarm.response_time) == 0
+    error_message = "A worker has no load balancer to alarm on."
+  }
+
+  assert {
+    condition     = aws_cloudwatch_metric_alarm.running_tasks.threshold == 1 && aws_cloudwatch_metric_alarm.running_tasks.treat_missing_data == "breaching"
+    error_message = "A worker with fewer running tasks than wanted, or none, must raise the alarm."
+  }
+
+  assert {
+    condition = alltrue([
+      for alarm in [aws_cloudwatch_metric_alarm.running_tasks, aws_cloudwatch_metric_alarm.cpu, aws_cloudwatch_metric_alarm.memory] :
+      alarm.alarm_actions == toset([var.alarm_topic_arn]) && alarm.dimensions.ServiceName == "app-dev-worker"
+    ])
+    error_message = "The worker's alarms must watch the worker and notify the topic."
+  }
+
+  assert {
+    condition     = keys(output.alarm_names) == ["cpu", "memory", "running_tasks"]
+    error_message = "The output must name the worker's three alarms."
+  }
+}
+
+run "the_load_balancer_inputs_go_together" {
+  command = plan
+
+  variables {
+    target_group_arn_suffix = null
+  }
+
+  expect_failures = [var.target_group_arn_suffix]
+}
+
+run "a_response_time_needs_a_load_balancer" {
+  command = plan
+
+  variables {
+    load_balancer_arn_suffix = null
+    target_group_arn_suffix  = null
+  }
+
+  expect_failures = [var.response_time_seconds]
 }

@@ -1,6 +1,15 @@
 # service-security-groups
 
-This module creates the three security groups of a web service (the template's 12-aws-deployment.md#network-and-security-groups):  load balancer  in: HTTPS from CloudFront only     out: the tasks on the container port tasks          in: the container port from the LB  out: the database; HTTPS to AWS and issuers database       in: its port from the tasks only    out: none
+This module creates the security groups of a web service (the template's 12-aws-deployment.md#network-and-security-groups), and optionally one for a worker that serves no requests:
+
+| Group | In | Out |
+|---|---|---|
+| Load balancer | HTTPS from CloudFront only | The tasks, on the container port |
+| Tasks | The container port, from the load balancer | The database; HTTPS to AWS and the identity providers |
+| Database | Its port, from the tasks and the worker | None |
+| Worker, with `worker = true` | None | The database; HTTPS to AWS and the identity providers |
+
+A worker, such as a queue worker (the template's 10-architecture.md, Background processing), has its own group rather than the tasks', which admits the load balancer: nothing may connect to it.
 
 ## Usage
 
@@ -25,6 +34,7 @@ Its tests, in `tests/`, run with `terraform test` against mocked providers.
 | `container_port` | `number` | Yes | The port the service's tasks listen on. |
 | `database_port` | `number` | No | The database's port. |
 | `load_balancer_source_prefix_list` | `string` | No | The managed prefix list allowed to reach the load balancer on HTTPS; by default CloudFront's origin-facing addresses. |
+| `worker` | `bool` | No | Whether to create a group for a worker, a service that serves no requests: no ingress, and out to the database and HTTPS only. |
 
 ## Outputs
 
@@ -33,3 +43,4 @@ Its tests, in `tests/`, run with `terraform test` against mocked providers.
 | `load_balancer_id` | The load balancer's security group. |
 | `tasks_id` | The security group for the service's tasks, including one-off and scheduled tasks. |
 | `database_id` | The database's security group. |
+| `worker_id` | The worker's security group; null unless worker is true. |

@@ -24,3 +24,9 @@ variable "load_balancer_source_prefix_list" {
   type        = string
   default     = "com.amazonaws.global.cloudfront.origin-facing"
 }
+
+variable "worker" {
+  description = "Whether to create a group for a worker, a service that serves no requests: no ingress, and out to the database and HTTPS only."
+  type        = bool
+  default     = false
+}
