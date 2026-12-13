@@ -68,4 +68,12 @@ def validate_bearer_token(token: str, providers: Providers, settings: PlatformSe
         permissions=permissions,
         display_name=claims.get("name") if isinstance(claims.get("name"), str) else None,
         client_id=client_id if isinstance(client_id, str) else None,
+        issuer=claims["iss"],
+        tenant=tenant_of(claims),
     )
+
+
+def tenant_of(claims: dict[str, Any]) -> str | None:
+    """The token's tenant, its `tid` claim, where it has a non-empty one."""
+    tenant = claims.get("tid")
+    return tenant if isinstance(tenant, str) and tenant else None

@@ -2,6 +2,7 @@
 
 import base64
 import datetime
+import hashlib
 import json
 from urllib.parse import parse_qs, urlparse
 
@@ -108,6 +109,41 @@ def test_the_client_assertion_is_signed_by_the_certificate_and_names_it() -> Non
     )
     assert claims["iss"] == claims["sub"] == "app"
     assert claims["exp"] - claims["iat"] == 300
+
+
+def test_the_assertion_is_a_jwt_for_the_token_endpoint() -> None:
+    certificate_pem, key_pem = self_signed()
+    assertion = ClientCertificate.from_pem(certificate_pem, key_pem).client_assertion(
+        "app", "https://issuer.test/token"
+    )
+
+    assert jwt.get_unverified_header(assertion)["typ"] == "JWT"
+    assert jwt.get_unverified_header(assertion)["alg"] == "RS256"
+
+
+def test_a_ps256_assertion_names_the_certificate_by_its_sha256_thumbprint_alone() -> None:
+    certificate_pem, key_pem = self_signed()
+    certificate = ClientCertificate.from_pem(certificate_pem, key_pem)
+    assertion = certificate.client_assertion("app", "https://issuer.test/token", algorithm="PS256")
+
+    header = jwt.get_unverified_header(assertion)
+    der = certificate.certificate.public_bytes(serialization.Encoding.DER)
+    assert header == {
+        "alg": "PS256",
+        "typ": "JWT",
+        "x5t#S256": base64.urlsafe_b64encode(hashlib.sha256(der).digest()).rstrip(b"=").decode(),
+    }
+    claims = jwt.decode(
+        assertion,
+        certificate.certificate.public_key(),  # type: ignore[arg-type]
+        algorithms=["PS256"],
+        audience="https://issuer.test/token",
+    )
+    assert claims["iss"] == claims["sub"] == "app"
+    with pytest.raises(jwt.InvalidAlgorithmError):
+        jwt.decode(
+            assertion, certificate.certificate.public_key(), algorithms=["RS256"], audience="https://issuer.test/token"
+        )  # type: ignore[arg-type]
 
 
 def test_the_certificate_is_read_from_its_secret() -> None:

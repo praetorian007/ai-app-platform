@@ -380,3 +380,82 @@ def test_a_test_token_refuses_the_other_issuers_permission(client: TestClient) -
 
     assert response.status_code == 400
     assert response.json()["detail"] == "Unknown permissions: example.read"
+
+
+TENANT_PATH = f"/internal/{mock_idp.TENANT_ID}/v2.0"
+
+
+def test_every_token_carries_the_tenant(client: TestClient) -> None:
+    verifier, challenge = pkce()
+    tokens = exchange(client, sign_in(client, challenge), verifier).json()
+    test_token = client.post("/internal/test-token", json={"subject": "billing-app", "permissions": []}).json()
+
+    assert verify(client, tokens["id_token"])["tid"] == mock_idp.TENANT_ID
+    assert verify(client, tokens["access_token"])["tid"] == mock_idp.TENANT_ID
+    assert verify(client, test_token["access_token"])["tid"] == mock_idp.TENANT_ID
+
+
+def test_the_tenant_path_names_the_tenant_in_the_issuer_and_every_address(client: TestClient) -> None:
+    document = client.get(f"{TENANT_PATH}/.well-known/openid-configuration").json()
+
+    assert document["issuer"] == f"{mock_idp.ISSUER_URL}{TENANT_PATH}" == mock_idp.ISSUERS["internal"].tenant_issuer
+    assert document["authorization_endpoint"] == f"{mock_idp.BROWSER_URL}{TENANT_PATH}/authorize"
+    assert document["end_session_endpoint"] == f"{mock_idp.BROWSER_URL}{TENANT_PATH}/logout"
+    assert document["token_endpoint"] == f"{mock_idp.ISSUER_URL}{TENANT_PATH}/token"
+    assert document["jwks_uri"] == f"{mock_idp.ISSUER_URL}{TENANT_PATH}/keys"
+    assert client.get(f"{TENANT_PATH}/keys").json() == client.get("/internal/keys").json()
+
+
+def test_a_sign_in_through_the_tenant_path_is_issued_by_it(client: TestClient) -> None:
+    page = client.get(
+        f"{TENANT_PATH}/authorize",
+        params={"client_id": CLIENT_ID, "redirect_uri": REDIRECT_URI, "state": "s", "code_challenge": "c"},
+    ).text
+    assert f'action="{mock_idp.BROWSER_URL}{TENANT_PATH}/authorize"' in page
+
+    verifier, challenge = pkce()
+    code = sign_in(client, challenge)
+    tokens = client.post(
+        f"{TENANT_PATH}/token",
+        data={
+            "grant_type": "authorization_code",
+            "code": code,
+            "redirect_uri": REDIRECT_URI,
+            "code_verifier": verifier,
+            "client_id": CLIENT_ID,
+        },
+    ).json()
+    key_set = jwt.PyJWKSet.from_dict(client.get(f"{TENANT_PATH}/keys").json())
+    for token in (tokens["id_token"], tokens["access_token"]):
+        claims = jwt.decode(
+            token,
+            key_set.keys[0].key,
+            algorithms=["RS256"],
+            audience=CLIENT_ID,
+            issuer=mock_idp.ISSUERS["internal"].tenant_issuer,
+        )
+        assert claims["tid"] == mock_idp.TENANT_ID
+
+
+def test_a_test_token_from_the_tenant_path_is_issued_by_it(client: TestClient) -> None:
+    response = client.post(f"{TENANT_PATH}/test-token", json={"subject": "person-1", "delegated": True})
+    claims = jwt.decode(response.json()["access_token"], options={"verify_signature": False})
+    assert claims["iss"] == mock_idp.ISSUERS["internal"].tenant_issuer
+
+
+def test_the_old_path_keeps_its_issuer(client: TestClient) -> None:
+    response = client.post("/internal/test-token", json={"subject": "person-1"})
+    claims = jwt.decode(response.json()["access_token"], options={"verify_signature": False})
+    assert claims["iss"] == f"{mock_idp.ISSUER_URL}/internal"
+
+
+def test_another_tenants_path_is_not_served(client: TestClient) -> None:
+    other = "/internal/00000000-0000-4000-8000-000000000bad/v2.0/.well-known/openid-configuration"
+    assert client.get(other).status_code == 404
+
+
+def test_the_tenant_is_settable_and_must_be_a_guid() -> None:
+    assert mock_idp.tenant_id(None) == mock_idp.DEFAULT_TENANT_ID
+    assert mock_idp.tenant_id("0A1B2C3D-0000-4000-8000-000000000001") == "0a1b2c3d-0000-4000-8000-000000000001"
+    with pytest.raises(mock_idp.ConfigurationError, match="GUID"):
+        mock_idp.tenant_id("contoso/../x")

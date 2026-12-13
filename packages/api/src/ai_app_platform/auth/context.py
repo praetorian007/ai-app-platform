@@ -63,6 +63,11 @@ class AuthContext:
     display_name: str | None = None
     # The calling client's ID for an app-only token (azp, or appid in v1 tokens); None for people.
     client_id: str | None = None
+    # The validated issuer (iss) of the token, or of the ID token the session was signed in with.
+    issuer: str | None = None
+    # The tenant (tid) the token names, as Entra ID's always do; None where it names none, and for a
+    # session made before the API platform 0.13.0.
+    tenant: str | None = None
 
     def holds_any(self, permissions: Iterable[str]) -> bool:
         """Whether the caller holds at least one of `permissions`."""

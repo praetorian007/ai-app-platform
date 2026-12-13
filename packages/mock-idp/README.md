@@ -2,7 +2,7 @@
 
 This package is a local OpenID Connect provider that stands in for the internal and external issuers on developers' machines, so an application's API signs people in and validates tokens through the same code as in AWS. It implements the mock identity provider in the template's `11-local-development.md`. **It is never deployed.** Each issuer generates a new key pair at start-up; no key is stored.
 
-Each issuer, at `/internal` and `/external`, serves discovery and signing keys, a sign-in page to choose one of its synthetic people and their roles, the authorisation code exchange with PKCE, sign-out, and `/test-token`, which signs an access token for the subject, permissions and token type in the request body.
+Each issuer, at `/internal` and `/external`, and with its tenant at `/internal/{tenant}/v2.0` and `/external/{tenant}/v2.0`, serves discovery and signing keys, a sign-in page to choose one of its synthetic people and their roles, the authorisation code exchange with PKCE, sign-out, and `/test-token`, which signs an access token for the subject, permissions and token type in the request body.
 
 ## The application's permissions, roles and people
 
@@ -46,12 +46,17 @@ People are synthetic, never real. Each issuer's sign-in page offers only its own
 
 ## Settings
 
-| Variable                    | What it is                                                                                       | Default                 |
-| --------------------------- | ------------------------------------------------------------------------------------------------ | ----------------------- |
-| `MOCK_IDP_CONFIG`           | The path of the permissions and people file in the container                                     | None: required          |
-| `MOCK_IDP_ISSUER_URL`       | The address the API reaches the provider on, used for the issuer and the endpoints the API calls | `http://mock-idp:9000`  |
-| `MOCK_IDP_BROWSER_URL`      | The address the browser reaches the provider on, for the sign-in and sign-out pages              | `http://localhost:9000` |
-| `MOCK_IDP_DEFAULT_AUDIENCE` | The audience of test tokens when a request names none: the API's client ID                       | `local-internal-app`    |
+| Variable                    | What it is                                                                                       | Default                                |
+| --------------------------- | ------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| `MOCK_IDP_CONFIG`           | The path of the permissions and people file in the container                                     | None: required                         |
+| `MOCK_IDP_ISSUER_URL`       | The address the API reaches the provider on, used for the issuer and the endpoints the API calls | `http://mock-idp:9000`                 |
+| `MOCK_IDP_BROWSER_URL`      | The address the browser reaches the provider on, for the sign-in and sign-out pages              | `http://localhost:9000`                |
+| `MOCK_IDP_DEFAULT_AUDIENCE` | The audience of test tokens when a request names none: the API's client ID                       | `local-internal-app`                   |
+| `MOCK_IDP_TENANT_ID`        | The tenant ID, a GUID, that every token carries in `tid` and the tenant address names            | `00000000-0000-4000-8000-00000000a11c` |
+
+## The tenant
+
+Every token carries the tenant in `tid`, as Entra ID's do. Under `/{issuer}/{tenant}/v2.0` the tenant is also in the issuer's identifier and in each endpoint's address, as in Entra ID's `https://login.microsoftonline.com/{tenant}/v2.0`; for example, an application's `AUTH_INTERNAL_METADATA_URL` is `http://mock-idp:9000/internal/00000000-0000-4000-8000-00000000a11c/v2.0/.well-known/openid-configuration`. Under `/{issuer}` the identifier is that address, as before 0.4.0. A sign-in stays on the address it started on, since each discovery document names its own endpoints. Only the configured tenant's address is served.
 
 ## Using it
 

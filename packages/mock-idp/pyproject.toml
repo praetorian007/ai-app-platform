@@ -1,6 +1,6 @@
 [project]
 name = "ai-app-platform-mock-idp"
-version = "0.3.1"
+version = "0.4.0"
 description = "Local mock OpenID Connect provider for applications built from the AI application template. Never deployed."
 license = "Apache-2.0"
 requires-python = ">=3.13,<3.14"

@@ -2,6 +2,11 @@
 
 Each version's changes that an application would notice. A breaking change is a new major version.
 
+## 0.4.0
+
+- Every ID and access token carries the tenant, `tid`, as Entra ID's do. The new setting `MOCK_IDP_TENANT_ID`, a GUID, sets it, with the made-up `00000000-0000-4000-8000-00000000a11c` as its default; the provider refuses to start with one that is not a GUID.
+- Each issuer is also served at `/{issuer}/{tenant}/v2.0`, such as `/internal/{tenant}/v2.0`, with that address as its issuer identifier and in each endpoint its discovery document names, as Entra ID's `https://login.microsoftonline.com/{tenant}/v2.0` has the tenant. The address without the tenant still works, with the issuer it had before, so nothing changes for an application until it points `AUTH_INTERNAL_METADATA_URL` at the new address, along with any tests or scripts that call `/test-token`.
+
 ## 0.3.1
 
 - The provider's signing key is 3072 bits, from 2048, as Semgrep's registry rules now require of an RSA key. Applications validate its tokens as before; the key takes a moment longer to make when the provider starts.

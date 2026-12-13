@@ -47,9 +47,9 @@ An application:
 1. Declares its settings by extending `PlatformSettings`, and its models on `ai_app_platform.database.Base`.
 2. Creates its engine with `create_database_engine(settings)` and a session factory from it.
 3. Calls `ai_app_platform.config.configure(...)` with its settings, session factory and any `after_authentication` and `on_auth_refused` hooks (`on_auth_refused` is called for every refused request, whose number anyone can raise, so it must be cheap: a logger or a queue, not a database write each time), adds the platform's middleware and `install_error_handlers(app)`, and includes `routes.health.router` and `routes.auth.router`.
-4. In its first migration, calls `create_platform_tables(entity_types=[...])`.
+4. In its first migration, calls `create_platform_tables(entity_types=[...])`, then each later version's helper in order: `add_platform_change_stamps()` and `add_platform_session_issuer_and_tenant()`.
 
-An application that keeps its tables in a named schema creates the schema in its first migration, then passes it to each helper: `create_platform_tables(entity_types=[...], schema="its_schema")`, and `grant_runtime(..., schema="its_schema")` for its own tables. The platform's models name no schema, so the session factory given to `configure` places them with SQLAlchemy's `schema_translate_map`, for example `sessionmaker(bind=engine.execution_options(schema_translate_map={None: "its_schema"}))`. An application that keeps its audit trail elsewhere calls `create_platform_tables(audit_records=False)`, which creates `auth_sessions` alone.
+An application that keeps its tables in a named schema creates the schema in its first migration, then passes it to each helper: `create_platform_tables(entity_types=[...], schema="its_schema")`, and `grant_runtime(..., schema="its_schema")` for its own tables. The platform's models name no schema, so the session factory given to `configure` places them with SQLAlchemy's `schema_translate_map`, for example `sessionmaker(bind=engine.execution_options(schema_translate_map={None: "its_schema"}))`. An application that keeps its audit trail elsewhere calls `create_platform_tables(audit_records=False)`, which creates `auth_sessions` alone, then `add_platform_session_issuer_and_tenant()` but not `add_platform_change_stamps()`.
 
 ## Developing
 

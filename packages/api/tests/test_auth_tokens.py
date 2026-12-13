@@ -11,7 +11,7 @@ from ai_app_platform.auth.context import ActorType, AuthenticationError
 from ai_app_platform.auth.providers import Providers
 from ai_app_platform.auth.tokens import CLOCK_SKEW_SECONDS, validate_bearer_token
 from ai_app_platform.settings import PlatformSettings
-from ai_app_platform.testing import TEST_ISSUER, TestIssuer
+from ai_app_platform.testing import ISSUER, TEST_ISSUER, TEST_TENANT, TestIssuer
 
 
 @pytest.fixture
@@ -45,6 +45,17 @@ def test_a_delegated_token_is_a_person(issuer: TestIssuer) -> None:
     caller = validate(issuer, issuer(["record.write"], delegated=True))
     assert caller.actor_type == ActorType.INTERNAL
     assert caller.display_name == "Test Person"
+
+
+def test_a_token_carries_its_validated_issuer_and_tenant(issuer: TestIssuer) -> None:
+    caller = validate(issuer, issuer(["record.write"], delegated=True))
+    assert (caller.issuer, caller.tenant) == (ISSUER, TEST_TENANT)
+
+
+@pytest.mark.parametrize("tid", [None, "", 42])
+def test_a_token_without_a_tenant_names_none(issuer: TestIssuer, tid: object) -> None:
+    caller = validate(issuer, issuer(["system.read"], tid=tid))
+    assert (caller.issuer, caller.tenant) == (ISSUER, None)
 
 
 def test_v1_tokens_name_the_client_in_appid(issuer: TestIssuer) -> None:

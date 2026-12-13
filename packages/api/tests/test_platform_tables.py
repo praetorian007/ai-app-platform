@@ -7,7 +7,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
-from sqlalchemy import Engine, text
+from alembic.operations import Operations
+from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -16,6 +17,7 @@ from ai_app_platform.audit.service import AuditService, note_caller
 from ai_app_platform.auth.context import ActorType, AuthContext
 from ai_app_platform.auth.sessions import AuthSession, create_session, delete_ended_sessions, find_active_session
 from ai_app_platform.database import Base
+from ai_app_platform.migrations import drop_platform_session_issuer_and_tenant
 from ai_app_platform.settings import PlatformSettings
 
 SETTINGS = PlatformSettings(
@@ -150,3 +152,19 @@ def test_changing_a_session_moves_its_last_changed_time(db_session: Session) -> 
     db_session.flush()
     db_session.refresh(session)
     assert session.updated_at > created_at
+
+
+def test_the_sessions_issuer_and_tenant_are_removed_by_the_downgrade_helper(db_engine: Engine) -> None:
+    def columns(connection: Connection) -> set[str]:
+        return set(
+            connection.execute(
+                text("SELECT column_name FROM information_schema.columns WHERE table_name = 'auth_sessions'")
+            ).scalars()
+        )
+
+    with db_engine.connect() as connection, connection.begin() as transaction:
+        assert {"issuer", "tenant"} <= columns(connection)
+        with Operations.context(MigrationContext.configure(connection)):
+            drop_platform_session_issuer_and_tenant()
+        assert not {"issuer", "tenant"} & columns(connection)
+        transaction.rollback()

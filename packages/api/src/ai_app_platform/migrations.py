@@ -8,8 +8,8 @@ migrations write, such as versions of rule configuration.
 
 The platform's own tables are created by the application's migrations, not the platform's: a new
 application's first migration calls `create_platform_tables`, then each later version's helper in
-order (`add_platform_change_stamps`). An application already past its first migration calls a new
-version's helper from a new migration.
+order (`add_platform_change_stamps`, `add_platform_session_issuer_and_tenant`). An application already
+past its first migration calls a new version's helper from a new migration.
 
 Each helper takes a `schema`: an application that keeps its tables in a named schema, rather than the
 database's search path, names it. The platform's models name no schema, so the application's session
@@ -210,3 +210,21 @@ def add_platform_change_stamps(*, schema: str | None = None) -> None:
 def drop_platform_change_stamps(*, schema: str | None = None) -> None:
     """Undo `add_platform_change_stamps`. Call from the same migration's downgrade()."""
     op.drop_column("audit_records", "updated_at", schema=schema)
+
+
+def add_platform_session_issuer_and_tenant(*, schema: str | None = None) -> None:
+    """Version 3 of the platform's tables: `auth_sessions` gains `issuer` and `tenant`, from the sign-in's
+    ID token, so a session's caller carries them as a bearer token's does.
+
+    Both may be empty: a session made before them has neither until its person signs in again, and a
+    token with no `tid` names no tenant. Call from a migration's upgrade(), after the earlier versions'
+    helpers, with the same `schema`. An application with `auth_sessions` alone calls it too.
+    """
+    op.add_column("auth_sessions", sa.Column("issuer", sa.String(255), nullable=True), schema=schema)
+    op.add_column("auth_sessions", sa.Column("tenant", sa.String(255), nullable=True), schema=schema)
+
+
+def drop_platform_session_issuer_and_tenant(*, schema: str | None = None) -> None:
+    """Undo `add_platform_session_issuer_and_tenant`. Call from the same migration's downgrade()."""
+    op.drop_column("auth_sessions", "tenant", schema=schema)
+    op.drop_column("auth_sessions", "issuer", schema=schema)

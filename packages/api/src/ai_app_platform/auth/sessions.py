@@ -55,6 +55,9 @@ class AuthSession(Base):
     display_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     # The column keeps the name of the token claim the permissions came from.
     permissions: Mapped[list[str]] = mapped_column("roles", JSONB, nullable=False)
+    # The ID token's validated issuer and tenant (tid); None for a session made before they were kept.
+    issuer: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    tenant: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
@@ -75,6 +78,8 @@ class AuthSession(Base):
             provider=self.provider,
             permissions=frozenset(self.permissions),
             display_name=self.display_name,
+            issuer=self.issuer,
+            tenant=self.tenant,
         )
 
 
@@ -96,6 +101,8 @@ def create_session(
         actor_type=caller.actor_type.value,
         display_name=caller.display_name,
         permissions=sorted(caller.permissions),
+        issuer=caller.issuer,
+        tenant=caller.tenant,
         created_at=now,
         updated_at=now,
         last_used_at=now,

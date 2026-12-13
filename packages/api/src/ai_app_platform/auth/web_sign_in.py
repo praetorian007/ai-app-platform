@@ -17,7 +17,7 @@ import secrets
 import time
 import uuid
 from dataclasses import asdict, dataclass
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 from urllib.parse import urlencode
 
 import boto3
@@ -29,7 +29,7 @@ from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 
 from ai_app_platform.auth.context import ActorType, AuthContext, AuthenticationError, RefusalReason
 from ai_app_platform.auth.providers import Provider
-from ai_app_platform.auth.tokens import CLOCK_SKEW_SECONDS
+from ai_app_platform.auth.tokens import CLOCK_SKEW_SECONDS, tenant_of
 from ai_app_platform.settings import PlatformSettings
 
 if TYPE_CHECKING:
@@ -42,6 +42,7 @@ FLOW_LIFETIME_SECONDS = 600
 FLOW_COOKIE_MAX_AGE_SECONDS = 3600
 CALLBACK_PATH = "/api/auth/callback"
 CLIENT_ASSERTION_TYPE = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
+AssertionAlgorithm = Literal["RS256", "PS256"]
 
 
 def _b64url(data: bytes) -> str:
@@ -125,19 +126,23 @@ class ClientCertificate:
             raise ValueError("the client certificate's key must be RSA")
         return cls(x509.load_pem_x509_certificate(certificate_pem.encode()), private_key)
 
-    def client_assertion(self, client_id: str, token_endpoint: str, now: float | None = None) -> str:
+    def client_assertion(
+        self, client_id: str, token_endpoint: str, now: float | None = None, algorithm: AssertionAlgorithm = "RS256"
+    ) -> str:
         """A signed JWT authenticating the client to the token endpoint (RFC 7523).
 
-        The header carries the certificate's thumbprints, by which Entra ID finds the uploaded key.
+        The header carries the certificate's thumbprints, by which Entra ID finds the uploaded key. With
+        RS256 it carries both, SHA-1 (`x5t`) and SHA-256 (`x5t#S256`); with PS256 the SHA-256 one alone, as
+        Entra ID's certificate credentials page now describes. `aud` is the token endpoint and `typ` is
+        `JWT` either way, as that page still asks.
         """
         issued_at = int(time.time() if now is None else now)
         der = self.certificate.public_bytes(serialization.Encoding.DER)
-        headers = {
+        headers = {"x5t#S256": _b64url(hashlib.sha256(der).digest())}
+        if algorithm == "RS256":
             # The SHA-1 thumbprint is how Entra ID finds the key; it is an identifier, not a signature.
             # nosemgrep: python.cryptography.security.insecure-hash-algorithms.insecure-hash-algorithm-sha1
-            "x5t": _b64url(self.certificate.fingerprint(hashes.SHA1())),  # noqa: S303  # required by Entra ID
-            "x5t#S256": _b64url(hashlib.sha256(der).digest()),
-        }
+            headers["x5t"] = _b64url(self.certificate.fingerprint(hashes.SHA1()))  # noqa: S303  # Entra ID's
         claims = {
             "iss": client_id,
             "sub": client_id,
@@ -147,7 +152,7 @@ class ClientCertificate:
             "nbf": issued_at,
             "exp": issued_at + 300,
         }
-        return jwt.encode(claims, self.private_key, algorithm="RS256", headers=headers)
+        return jwt.encode(claims, self.private_key, algorithm=algorithm, headers=headers)
 
 
 def load_client_certificate(secret_arn: str, client: "SecretsManagerClient | None" = None) -> ClientCertificate:
@@ -174,14 +179,17 @@ def set_client_certificate(certificate: ClientCertificate | None) -> None:
     _client_certificate = certificate
 
 
-def client_authentication(provider: Provider) -> dict[str, str]:
-    """The token request's client authentication fields."""
+def client_authentication(provider: Provider, algorithm: AssertionAlgorithm = "RS256") -> dict[str, str]:
+    """The token request's client authentication fields, an assertion signed with `algorithm` where a
+    certificate is configured."""
     if _client_certificate is None:
         return {"client_id": provider.client_id}
     return {
         "client_id": provider.client_id,
         "client_assertion_type": CLIENT_ASSERTION_TYPE,
-        "client_assertion": _client_certificate.client_assertion(provider.client_id, provider.metadata.token_endpoint),
+        "client_assertion": _client_certificate.client_assertion(
+            provider.client_id, provider.metadata.token_endpoint, algorithm=algorithm
+        ),
     }
 
 
@@ -202,7 +210,7 @@ def finish_sign_in(
                 "code": code,
                 "redirect_uri": redirect_uri,
                 "code_verifier": flow.code_verifier,
-                **client_authentication(provider),
+                **client_authentication(provider, settings.auth_client_assertion_algorithm),
             },
         )
         body: object = response.json() if response.is_success else None
@@ -248,6 +256,8 @@ def finish_sign_in(
         provider=provider.name,
         permissions=frozenset(role for role in roles if isinstance(role, str)),  # pyright: ignore[reportUnknownVariableType]
         display_name=name if isinstance(name, str) else None,
+        issuer=claims["iss"],
+        tenant=tenant_of(claims),
     )
 
 

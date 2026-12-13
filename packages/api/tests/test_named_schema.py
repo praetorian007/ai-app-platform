@@ -20,7 +20,12 @@ from ai_app_platform.audit.models import AuditRecord
 from ai_app_platform.audit.service import AuditService
 from ai_app_platform.auth.context import ActorType, AuthContext
 from ai_app_platform.auth.sessions import AuthSession, create_session, find_active_session
-from ai_app_platform.migrations import add_platform_change_stamps, create_platform_tables, revoke_runtime
+from ai_app_platform.migrations import (
+    add_platform_change_stamps,
+    add_platform_session_issuer_and_tenant,
+    create_platform_tables,
+    revoke_runtime,
+)
 from tests.test_platform_tables import SETTINGS
 
 SCHEMA = "example_app"
@@ -49,6 +54,7 @@ def migrate(db_engine: Engine) -> Generator[Migrate]:
                 )
                 if audit_records:
                     add_platform_change_stamps(schema=SCHEMA)
+                add_platform_session_issuer_and_tenant(schema=SCHEMA)
             return connection
 
         yield run

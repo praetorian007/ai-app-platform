@@ -4,7 +4,7 @@ Stands in for the internal and external issuers on developers' machines, so the 
 tokens through the same code as in AWS. Never deployed. Each issuer generates a new RSA key pair at
 start-up; no key is stored.
 
-Each issuer, at /{issuer} (internal and external), serves:
+Each issuer, at /{issuer} (internal and external) and at /{issuer}/{tenant}/v2.0, serves:
 
 - /.well-known/openid-configuration and /keys: discovery and signing keys
 - /authorize: a page to choose one of the issuer's synthetic people and their roles, completing the
@@ -16,6 +16,11 @@ Each issuer, at /{issuer} (internal and external), serves:
 The discovery document gives the browser-facing address (MOCK_IDP_BROWSER_URL) for the pages a
 browser opens and the container address (MOCK_IDP_ISSUER_URL) for the issuer and the endpoints the
 API calls.
+
+Every token carries the tenant, `tid` (MOCK_IDP_TENANT_ID). Under /{issuer}/{tenant}/v2.0 the tenant is
+also in the issuer's identifier and every endpoint's address, as Entra ID's
+`https://login.microsoftonline.com/{tenant}/v2.0` has it; under /{issuer} the identifier is that path,
+as before. A flow stays on the path it started on, since each discovery document names its own.
 """
 
 import base64
@@ -33,7 +38,7 @@ from urllib.parse import urlencode, urlparse
 
 import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
-from fastapi import FastAPI, Form, HTTPException
+from fastapi import APIRouter, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from jwt.algorithms import RSAAlgorithm
 from pydantic import BaseModel, Field
@@ -42,6 +47,8 @@ ISSUER_URL = os.environ.get("MOCK_IDP_ISSUER_URL", "http://mock-idp:9000").rstri
 BROWSER_URL = os.environ.get("MOCK_IDP_BROWSER_URL", "http://localhost:9000").rstrip("/")
 # The audience of test tokens when the request names none: the API's client ID.
 DEFAULT_AUDIENCE = os.environ.get("MOCK_IDP_DEFAULT_AUDIENCE", "local-internal-app")
+# The tenant every token names in `tid`, and the tenant path's middle segment. A made-up tenant ID.
+DEFAULT_TENANT_ID = "00000000-0000-4000-8000-00000000a11c"
 TOKEN_LIFETIME_SECONDS = 3600
 CODE_LIFETIME_SECONDS = 120
 DELEGATED_SCOPE = "access_as_user"
@@ -201,6 +208,17 @@ def _check(configuration: Configuration, path: str) -> None:
 CONFIGURATION = load_configuration(os.environ.get("MOCK_IDP_CONFIG"))
 
 
+def tenant_id(value: str | None) -> str:
+    """The tenant ID setting, a GUID as Entra ID's are, in lower case."""
+    try:
+        return str(uuid.UUID(value or DEFAULT_TENANT_ID))
+    except ValueError:
+        raise ConfigurationError(f"MOCK_IDP_TENANT_ID must be a GUID, not {value!r}") from None
+
+
+TENANT_ID = tenant_id(os.environ.get("MOCK_IDP_TENANT_ID"))
+
+
 @dataclass
 class PendingCode:
     client_id: str
@@ -223,7 +241,13 @@ class Issuer:
 
     @property
     def issuer(self) -> str:
+        """The issuer's identifier under /{issuer}."""
         return f"{ISSUER_URL}/{self.name}"
+
+    @property
+    def tenant_issuer(self) -> str:
+        """The issuer's identifier under /{issuer}/{tenant}/v2.0, as Entra ID's has the tenant."""
+        return f"{ISSUER_URL}/{self.name}/{TENANT_ID}/v2.0"
 
     def sign(self, claims: dict[str, Any]) -> str:
         # The claims are made-up test identities, for local use only.
@@ -238,6 +262,8 @@ class Issuer:
 ISSUERS: dict[str, Issuer] = {name: Issuer(name) for name in ISSUER_NAMES}
 
 app = FastAPI(title="Mock identity provider", docs_url=None, redoc_url=None, openapi_url=None)
+# Each issuer's endpoints, served under both of its paths (the end of this file).
+issuer_routes = APIRouter()
 
 
 def issuer_named(name: str) -> Issuer:
@@ -247,15 +273,22 @@ def issuer_named(name: str) -> Issuer:
     return found
 
 
+def issuer_path(request: Request, issuer_name: str) -> str:
+    """The path the request reached the issuer by: /{issuer}/{tenant}/v2.0 or /{issuer}."""
+    tenant_path = f"/{issuer_name}/{TENANT_ID}/v2.0"
+    return tenant_path if request.url.path.startswith(f"{tenant_path}/") else f"/{issuer_name}"
+
+
 def token_claims(
-    issuer: Issuer, *, subject: str, audience: str, permissions: tuple[str, ...], client_id: str, name: str | None
+    iss: str, *, subject: str, audience: str, permissions: tuple[str, ...], client_id: str, name: str | None
 ) -> dict[str, Any]:
     now = int(time.time())
     claims: dict[str, Any] = {
-        "iss": issuer.issuer,
+        "iss": iss,
         "aud": audience,
         "sub": subject,
         "oid": subject,
+        "tid": TENANT_ID,
         "azp": client_id,
         "iat": now,
         "nbf": now,
@@ -274,15 +307,16 @@ def health() -> dict[str, str]:
     return {"status": "healthy"}
 
 
-@app.get("/{issuer_name}/.well-known/openid-configuration")
-def discovery(issuer_name: IssuerName) -> dict[str, Any]:
-    issuer = issuer_named(issuer_name)
+@issuer_routes.get("/.well-known/openid-configuration")
+def discovery(issuer_name: IssuerName, request: Request) -> dict[str, Any]:
+    issuer_named(issuer_name)
+    path = issuer_path(request, issuer_name)
     return {
-        "issuer": issuer.issuer,
-        "authorization_endpoint": f"{BROWSER_URL}/{issuer_name}/authorize",
-        "token_endpoint": f"{ISSUER_URL}/{issuer_name}/token",
-        "jwks_uri": f"{ISSUER_URL}/{issuer_name}/keys",
-        "end_session_endpoint": f"{BROWSER_URL}/{issuer_name}/logout",
+        "issuer": f"{ISSUER_URL}{path}",
+        "authorization_endpoint": f"{BROWSER_URL}{path}/authorize",
+        "token_endpoint": f"{ISSUER_URL}{path}/token",
+        "jwks_uri": f"{ISSUER_URL}{path}/keys",
+        "end_session_endpoint": f"{BROWSER_URL}{path}/logout",
         "response_types_supported": ["code"],
         "subject_types_supported": ["pairwise"],
         "id_token_signing_alg_values_supported": ["RS256"],
@@ -292,7 +326,7 @@ def discovery(issuer_name: IssuerName) -> dict[str, Any]:
     }
 
 
-@app.get("/{issuer_name}/keys")
+@issuer_routes.get("/keys")
 def keys(issuer_name: IssuerName) -> dict[str, Any]:
     return {"keys": [issuer_named(issuer_name).jwk()]}
 
@@ -303,9 +337,10 @@ def check_redirect_uri(redirect_uri: str) -> None:
         raise HTTPException(status_code=400, detail="redirect_uri must be an absolute http or https address")
 
 
-@app.get("/{issuer_name}/authorize", response_class=HTMLResponse)
+@issuer_routes.get("/authorize", response_class=HTMLResponse)
 def authorize_page(
     issuer_name: IssuerName,
+    request: Request,
     client_id: str,
     redirect_uri: str,
     state: str,
@@ -346,7 +381,7 @@ def authorize_page(
 <body style="font-family: sans-serif; max-width: 36rem; margin: 2rem auto">
 <h1>Mock sign-in</h1>
 <p>Local development only. Choose a synthetic person. Tick roles to replace their own roles for this sign-in.</p>
-<form method="post" action="{BROWSER_URL}/{issuer_name}/authorize">
+<form method="post" action="{BROWSER_URL}{issuer_path(request, issuer_name)}/authorize">
 {hidden_inputs}
 <fieldset><legend>Person</legend>{people}</fieldset>
 <fieldset><legend>Roles for this sign-in</legend>{roles}</fieldset>
@@ -354,7 +389,7 @@ def authorize_page(
 </form></body></html>"""
 
 
-@app.post("/{issuer_name}/authorize")
+@issuer_routes.post("/authorize")
 def authorize_complete(
     issuer_name: IssuerName,
     client_id: Annotated[str, Form()],
@@ -402,9 +437,10 @@ def s256(verifier: str) -> str:
     return base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
 
 
-@app.post("/{issuer_name}/token")
+@issuer_routes.post("/token")
 def token(
     issuer_name: IssuerName,
+    request: Request,
     grant_type: Annotated[str, Form()],
     code: Annotated[str, Form()],
     redirect_uri: Annotated[str, Form()],
@@ -430,7 +466,7 @@ def token(
 
     person = pending.person
     id_claims = token_claims(
-        issuer,
+        f"{ISSUER_URL}{issuer_path(request, issuer_name)}",
         subject=person.oid,
         audience=pending.client_id,
         permissions=pending.permissions,
@@ -449,7 +485,7 @@ def token(
     }
 
 
-@app.get("/{issuer_name}/logout", response_class=HTMLResponse)
+@issuer_routes.get("/logout", response_class=HTMLResponse)
 def logout(issuer_name: IssuerName, post_logout_redirect_uri: str | None = None) -> Any:
     issuer_named(issuer_name)
     if post_logout_redirect_uri:
@@ -467,8 +503,8 @@ class TestTokenRequest(BaseModel):
     name: str | None = None
 
 
-@app.post("/{issuer_name}/test-token")
-def test_token(issuer_name: IssuerName, request: TestTokenRequest) -> dict[str, Any]:
+@issuer_routes.post("/test-token")
+def test_token(issuer_name: IssuerName, request: TestTokenRequest, http_request: Request) -> dict[str, Any]:
     """A signed access token for calling the API, as a source system or a signed-in person would."""
     issuer = issuer_named(issuer_name)
     # A person's token carries this issuer's permissions, and a system's carries system permissions.
@@ -477,7 +513,7 @@ def test_token(issuer_name: IssuerName, request: TestTokenRequest) -> dict[str, 
     if unknown:
         raise HTTPException(status_code=400, detail=f"Unknown permissions: {', '.join(unknown)}")
     claims = token_claims(
-        issuer,
+        f"{ISSUER_URL}{issuer_path(http_request, issuer_name)}",
         subject=request.subject,
         audience=request.audience,
         permissions=tuple(request.permissions),
@@ -487,3 +523,9 @@ def test_token(issuer_name: IssuerName, request: TestTokenRequest) -> dict[str, 
     if request.delegated:
         claims["scp"] = DELEGATED_SCOPE
     return {"access_token": issuer.sign(claims), "token_type": "Bearer", "expires_in": TOKEN_LIFETIME_SECONDS}
+
+
+# The tenant path is mounted first: /{issuer}/{tenant}/v2.0/... has more segments than /{issuer}/..., so
+# neither can take the other's requests, and only the configured tenant's path answers.
+app.include_router(issuer_routes, prefix=f"/{{issuer_name}}/{TENANT_ID}/v2.0")
+app.include_router(issuer_routes, prefix="/{issuer_name}")

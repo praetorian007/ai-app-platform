@@ -11,6 +11,7 @@ from typing import Any
 from urllib.parse import parse_qs, quote, urlparse
 
 import httpx
+import jwt
 import pytest
 from fastapi import Request
 from fastapi.testclient import TestClient
@@ -21,11 +22,18 @@ from ai_app_platform import config
 from ai_app_platform.audit.models import AuditRecord
 from ai_app_platform.auth.context import AccessDeniedError, AuthContext, RefusalReason
 from ai_app_platform.auth.sessions import AuthSession, hash_cookie
-from ai_app_platform.auth.web_sign_in import FLOW_COOKIE, FLOW_LIFETIME_SECONDS, SignInFlow
+from ai_app_platform.auth.web_sign_in import (
+    CLIENT_ASSERTION_TYPE,
+    FLOW_COOKIE,
+    FLOW_LIFETIME_SECONDS,
+    ClientCertificate,
+    SignInFlow,
+    set_client_certificate,
+)
 from ai_app_platform.logging_config import correlation_id_var
 from ai_app_platform.routes.auth import get_http_client
 from ai_app_platform.settings import PlatformSettings
-from ai_app_platform.testing import API_CLIENT_ID, ISSUER, TEST_ISSUER
+from ai_app_platform.testing import API_CLIENT_ID, ISSUER, TEST_ISSUER, TEST_TENANT
 from tests.application import app
 
 APP = "http://localhost:5173"
@@ -152,7 +160,7 @@ class TestSignIn:
         assert response.headers["location"] == f"{APP}/records"
         set_cookies = [value.lower() for name, value in response.headers.multi_items() if name == "set-cookie"]
         session_header = next(value for value in set_cookies if value.startswith("__host-session="))
-        for attribute in ("httponly", "secure", "samesite=lax", "path=/"):
+        for attribute in ("httponly", "secure", "samesite=lax", "path=/", "max-age=36000"):
             assert attribute in session_header
         stored = db_session.scalars(
             select(AuthSession).where(AuthSession.token_hash == hash_cookie(session_cookie(response)))
@@ -160,10 +168,73 @@ class TestSignIn:
         assert stored.subject == PERSON
         assert stored.permissions == ["record.read"]
         assert stored.display_name == "Sam Editor"
+        assert (stored.issuer, stored.tenant) == (ISSUER, TEST_TENANT)
+        assert (stored.context().issuer, stored.context().tenant) == (ISSUER, TEST_TENANT)
 
         exchange = token_endpoint.requests[0]
         assert exchange["code_verifier"] == [flow.code_verifier]
         assert exchange["client_id"] == [API_CLIENT_ID]
+
+    def test_a_browser_only_session_cookie_has_no_max_age_or_expiry(
+        self, client: TestClient, token_endpoint: TokenEndpoint, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        settings = config.configuration().settings().model_copy(update={"session_cookie_browser_only": True})
+        monkeypatch.setattr(config, "_configuration", replace(config.configuration(), settings=lambda: settings))
+        flow, _ = start(client)
+        token_endpoint.id_token_claims = id_token_claims(flow)
+
+        response = finish(client, flow)
+
+        set_cookies = [value.lower() for name, value in response.headers.multi_items() if name == "set-cookie"]
+        session_header = next(value for value in set_cookies if value.startswith("__host-session="))
+        for attribute in ("httponly", "secure", "samesite=lax", "path=/"):
+            assert attribute in session_header
+        assert "max-age" not in session_header
+        assert "expires" not in session_header
+        assert (
+            client.get(
+                "/api/auth/session", headers={"Cookie": f"__Host-session={session_cookie(response)}"}
+            ).status_code
+            == 200
+        )
+
+    @pytest.mark.parametrize("algorithm", ["RS256", "PS256"])
+    def test_with_a_certificate_the_code_exchange_sends_an_assertion_signed_as_configured(
+        self, client: TestClient, token_endpoint: TokenEndpoint, monkeypatch: pytest.MonkeyPatch, algorithm: str
+    ) -> None:
+        from tests.test_web_sign_in import self_signed
+
+        set_client_certificate(ClientCertificate.from_pem(*self_signed()))
+        try:
+            settings = (
+                config.configuration().settings().model_copy(update={"auth_client_assertion_algorithm": algorithm})
+            )
+            monkeypatch.setattr(config, "_configuration", replace(config.configuration(), settings=lambda: settings))
+            flow, _ = start(client)
+            token_endpoint.id_token_claims = id_token_claims(flow)
+
+            assert finish(client, flow).status_code == 302
+        finally:
+            set_client_certificate(None)
+
+        exchange = token_endpoint.requests[0]
+        assert exchange["client_assertion_type"] == [CLIENT_ASSERTION_TYPE]
+        assert jwt.get_unverified_header(exchange["client_assertion"][0])["alg"] == algorithm
+
+    def test_a_sign_in_whose_id_token_names_no_tenant_keeps_none(
+        self, client: TestClient, token_endpoint: TokenEndpoint, db_session: Session
+    ) -> None:
+        flow, _ = start(client)
+        claims = id_token_claims(flow)
+        del claims["tid"]
+        token_endpoint.id_token_claims = claims
+
+        response = finish(client, flow)
+
+        stored = db_session.scalars(
+            select(AuthSession).where(AuthSession.token_hash == hash_cookie(session_cookie(response)))
+        ).one()
+        assert (stored.issuer, stored.tenant) == (ISSUER, None)
 
     def test_then_the_session_endpoint_describes_the_person(
         self, client: TestClient, token_endpoint: TokenEndpoint
