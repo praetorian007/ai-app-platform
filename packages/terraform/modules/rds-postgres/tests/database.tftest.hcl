@@ -45,3 +45,63 @@ run "private_encrypted_and_tls_only" {
     error_message = "A protected database must keep a final snapshot."
   }
 }
+
+run "further_parameters_with_their_apply_method" {
+  command = plan
+
+  variables {
+    parameters = [
+      { name = "shared_preload_libraries", value = "pgaudit", apply_method = "pending-reboot" },
+      { name = "pgaudit.log", value = "ddl,role" },
+    ]
+  }
+
+  assert {
+    condition = anytrue([for parameter in aws_db_parameter_group.this.parameter :
+      parameter.name == "shared_preload_libraries" && parameter.value == "pgaudit" && parameter.apply_method == "pending-reboot"
+    ])
+    error_message = "A static parameter must be set with the apply method given."
+  }
+
+  assert {
+    condition = anytrue([for parameter in aws_db_parameter_group.this.parameter :
+      parameter.name == "pgaudit.log" && parameter.value == "ddl,role" && parameter.apply_method == "immediate"
+    ])
+    error_message = "A parameter given without an apply method must apply immediately."
+  }
+
+  assert {
+    condition     = length(aws_db_parameter_group.this.parameter) == 6
+    error_message = "The application's parameters must be added to the module's four."
+  }
+}
+
+run "the_modules_own_parameters_cannot_be_given" {
+  command = plan
+
+  variables {
+    parameters = [{ name = "RDS.FORCE_SSL", value = "0" }]
+  }
+
+  expect_failures = [var.parameters]
+}
+
+run "an_unknown_apply_method_is_refused" {
+  command = plan
+
+  variables {
+    parameters = [{ name = "work_mem", value = "8192", apply_method = "later" }]
+  }
+
+  expect_failures = [var.parameters]
+}
+
+run "a_parameter_given_twice_is_refused" {
+  command = plan
+
+  variables {
+    parameters = [{ name = "work_mem", value = "8192" }, { name = "WORK_MEM", value = "4096" }]
+  }
+
+  expect_failures = [var.parameters]
+}

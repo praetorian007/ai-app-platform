@@ -28,3 +28,12 @@ run "private_and_expiring" {
     error_message = "Objects must be deleted after expire_after_days."
   }
 }
+
+run "a_write_with_its_own_key_is_refused" {
+  command = plan
+
+  assert {
+    condition     = toset(one(aws_s3_bucket_server_side_encryption_configuration.this.rule).blocked_encryption_types) == toset(["SSE-C"])
+    error_message = "SSE-C must be blocked."
+  }
+}

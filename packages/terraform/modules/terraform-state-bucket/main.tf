@@ -23,6 +23,9 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "state" {
       kms_master_key_id = var.kms_key_arn
     }
     bucket_key_enabled = var.kms_key_arn != null
+    # A write that brings its own key (SSE-C) is refused. S3 blocks it on new buckets by default since
+    # April 2026; this states it, and applies it to a bucket made before then.
+    blocked_encryption_types = ["SSE-C"]
   }
 }
 
@@ -65,6 +68,8 @@ resource "aws_s3_bucket_lifecycle_configuration" "state" {
 }
 
 data "aws_iam_policy_document" "tls_only" {
+  source_policy_documents = var.policy_documents
+
   statement {
     sid     = "DenyInsecureTransport"
     effect  = "Deny"
@@ -83,6 +88,51 @@ data "aws_iam_policy_document" "tls_only" {
       test     = "Bool"
       variable = "aws:SecureTransport"
       values   = ["false"]
+    }
+  }
+
+  # AWS's documented statements requiring the bucket's own key: a write naming no encryption takes the
+  # default, but one naming S3's keys or another KMS key is refused (the S3 User Guide, "Requiring
+  # SSE-KMS for all objects written to a bucket"). The S3 backend must then name the same key.
+  dynamic "statement" {
+    for_each = var.deny_other_encryption_keys ? [1] : []
+    content {
+      sid       = "DenyWritesNotUnderTheBucketKey"
+      effect    = "Deny"
+      actions   = ["s3:PutObject"]
+      resources = ["${aws_s3_bucket.state.arn}/*"]
+
+      principals {
+        type        = "*"
+        identifiers = ["*"]
+      }
+
+      condition {
+        test     = "StringNotEqualsIfExists"
+        variable = "s3:x-amz-server-side-encryption"
+        values   = ["aws:kms"]
+      }
+    }
+  }
+
+  dynamic "statement" {
+    for_each = var.deny_other_encryption_keys ? [1] : []
+    content {
+      sid       = "DenyWritesUnderAnotherKmsKey"
+      effect    = "Deny"
+      actions   = ["s3:PutObject"]
+      resources = ["${aws_s3_bucket.state.arn}/*"]
+
+      principals {
+        type        = "*"
+        identifiers = ["*"]
+      }
+
+      condition {
+        test     = "ArnNotEqualsIfExists"
+        variable = "s3:x-amz-server-side-encryption-aws-kms-key-id"
+        values   = [var.kms_key_arn]
+      }
     }
   }
 }

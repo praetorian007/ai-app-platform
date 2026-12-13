@@ -30,6 +30,17 @@ resource "aws_db_parameter_group" "this" {
     name  = "log_disconnections"
     value = "1"
   }
+
+  # The application's own parameters, such as shared_preload_libraries for pgAudit. A static parameter
+  # takes effect only when the instance restarts, so it is given with the apply method pending-reboot.
+  dynamic "parameter" {
+    for_each = var.parameters
+    content {
+      name         = parameter.value.name
+      value        = parameter.value.value
+      apply_method = parameter.value.apply_method
+    }
+  }
 }
 
 # IAM database authentication is not used: the application's users sign in with passwords from

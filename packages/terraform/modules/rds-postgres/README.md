@@ -2,6 +2,16 @@
 
 This module creates an RDS for PostgreSQL database (the template's 12-aws-deployment.md#database): private, encrypted at rest, TLS required, and with a master password RDS creates, keeps in Secrets Manager and rotates itself, so no password passes through Terraform or its state.
 
+
+The parameter group sets `rds.force_ssl`, `ssl_min_protocol_version`, `log_connections` and `log_disconnections`, which cannot be changed. `parameters` adds the application's own. For example, pgAudit is loaded through a static parameter, which takes effect at the instance's next restart:
+
+```hcl
+parameters = [
+  { name = "shared_preload_libraries", value = "pgaudit", apply_method = "pending-reboot" },
+  { name = "pgaudit.log", value = "ddl,role" },
+]
+```
+
 ## Usage
 
 ```hcl
@@ -32,6 +42,7 @@ Its tests, in `tests/`, run with `terraform test` against mocked providers.
 | `deletion_protection` | `bool` | No | Whether the instance is protected from deletion; a final snapshot is also kept when true. Set it to false only for an environment whose data may be lost. |
 | `kms_key_arn` | `string` | No | A customer-managed KMS key for storage, Performance Insights and the master password; null for AWS-managed keys. |
 | `master_username` | `string` | No | The master user, used only to create the application's users. |
+| `parameters` | `list(object({ name = string, value = string, apply_method = optional(string, "immediate") }))` | No | Further PostgreSQL parameters for the parameter group, each with its apply method: immediate, or pending-reboot for a static parameter such as shared_preload_libraries, which takes effect at the instance's next restart. The module's own (rds.force_ssl, ssl_min_protocol_version, log_connections and log_disconnections) cannot be given. |
 
 ## Outputs
 

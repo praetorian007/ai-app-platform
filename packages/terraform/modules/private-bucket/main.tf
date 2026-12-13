@@ -16,6 +16,9 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
       kms_master_key_id = var.kms_key_arn
     }
     bucket_key_enabled = var.kms_key_arn != null
+    # A write that brings its own key (SSE-C) is refused. S3 blocks it on new buckets by default since
+    # April 2026; this states it, and applies it to a bucket made before then.
+    blocked_encryption_types = ["SSE-C"]
   }
 }
 

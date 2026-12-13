@@ -2,6 +2,9 @@
 
 This module creates a private S3 bucket: encrypted, public access blocked, owner-enforced, reachable only over TLS, with an optional expiry for its objects. Access logging would need another bucket (AWS-0089), and a customer-managed key is optional (AWS-0132).
 
+
+A write that brings its own encryption key (SSE-C) is refused. S3 has blocked it on new buckets by default since April 2026; the module states it, so a bucket made before then is covered too.
+
 ## Usage
 
 ```hcl

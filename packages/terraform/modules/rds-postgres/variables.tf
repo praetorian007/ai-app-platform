@@ -72,3 +72,30 @@ variable "master_username" {
   type        = string
   default     = "dbadmin"
 }
+
+variable "parameters" {
+  description = "Further PostgreSQL parameters for the parameter group, each with its apply method: immediate, or pending-reboot for a static parameter such as shared_preload_libraries, which takes effect at the instance's next restart. The module's own (rds.force_ssl, ssl_min_protocol_version, log_connections and log_disconnections) cannot be given."
+  type = list(object({
+    name         = string
+    value        = string
+    apply_method = optional(string, "immediate")
+  }))
+  default = []
+
+  validation {
+    condition = alltrue([for parameter in var.parameters : !contains(
+      ["rds.force_ssl", "ssl_min_protocol_version", "log_connections", "log_disconnections"], lower(parameter.name)
+    )])
+    error_message = "parameters cannot set rds.force_ssl, ssl_min_protocol_version, log_connections or log_disconnections, which the module sets."
+  }
+
+  validation {
+    condition     = alltrue([for parameter in var.parameters : contains(["immediate", "pending-reboot"], parameter.apply_method)])
+    error_message = "Each parameter's apply_method must be immediate or pending-reboot."
+  }
+
+  validation {
+    condition     = length(distinct([for parameter in var.parameters : lower(parameter.name)])) == length(var.parameters)
+    error_message = "Each parameter can be given only once."
+  }
+}

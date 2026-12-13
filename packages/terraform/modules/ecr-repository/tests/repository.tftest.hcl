@@ -18,3 +18,54 @@ run "immutable_and_scanned" {
     error_message = "Every image must be scanned when pushed."
   }
 }
+
+run "no_policy_without_pull_roles" {
+  command = plan
+
+  assert {
+    condition     = length(aws_ecr_repository_policy.pull) == 0
+    error_message = "Without pull roles the repository must have no policy."
+  }
+}
+
+run "named_roles_may_only_pull" {
+  command = plan
+
+  variables {
+    pull_role_arns = ["arn:aws:iam::111122223333:role/app-test-deploy", "arn:aws:iam::444455556666:role/app-prod-deploy"]
+  }
+
+  assert {
+    condition     = length(jsondecode(aws_ecr_repository_policy.pull[0].policy).Statement) == 1
+    error_message = "The policy must hold one statement."
+  }
+
+  assert {
+    condition = jsondecode(aws_ecr_repository_policy.pull[0].policy).Statement[0].Principal.AWS == [
+      "arn:aws:iam::111122223333:role/app-test-deploy", "arn:aws:iam::444455556666:role/app-prod-deploy"
+    ]
+    error_message = "The statement must name exactly the given roles."
+  }
+
+  assert {
+    condition = jsondecode(aws_ecr_repository_policy.pull[0].policy).Statement[0].Action == [
+      "ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"
+    ]
+    error_message = "The named roles must be granted image reads and nothing else."
+  }
+
+  assert {
+    condition     = jsondecode(aws_ecr_repository_policy.pull[0].policy).Statement[0].Effect == "Allow"
+    error_message = "The statement must allow."
+  }
+}
+
+run "pull_roles_must_be_role_arns" {
+  command = plan
+
+  variables {
+    pull_role_arns = ["arn:aws:iam::111122223333:root"]
+  }
+
+  expect_failures = [var.pull_role_arns]
+}

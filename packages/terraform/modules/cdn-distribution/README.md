@@ -2,6 +2,9 @@
 
 This module creates one CloudFront distribution, the application's only entry point (the template's 12-aws-deployment.md#edge): the web build from a private bucket through Origin Access Control, and the API through a VPC origin to the internal load balancer over HTTPS, behind AWS WAF and with strict response headers.
 
+
+Every address outside `api_path_pattern` reaches the web interface: a path with no file extension is served `index.html`, and a file is kept for the `max-age` it was uploaded with, up to a year. The pipeline uploads HTML and `config.json` with `no-cache` and the hashed built files with a year. There is no separate behaviour for the built files' folder, so a page under `/assets/` works like any other.
+
 ## Usage
 
 ```hcl
