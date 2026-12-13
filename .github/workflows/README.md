@@ -148,6 +148,16 @@ This workflow runs secret, code and dependency scans with open-source tools, fro
 | `semgrep-image` | No | pinned image | The Semgrep image, pinned by digest |
 | `osv-scanner-image` | No | pinned image | The OSV-Scanner image, pinned by digest |
 
+**Running the code scan locally.** The Code job is Semgrep with `semgrep-config` and, when `api-directory` is set, the API platform package's rules. Run the same scan from an application's repository root before pushing, with `SEMGREP_IMAGE` set to the `semgrep-image` default in this workflow at the release the application calls:
+
+```bash
+rules="$(uv run --directory apps/api python -c 'from ai_app_platform.semgrep import RULES; print(RULES)')"
+docker run --rm --volume "$PWD:/src:ro" --volume "$rules:/platform-rules:ro" --workdir /src "$SEMGREP_IMAGE" \
+  semgrep scan --config p/default --config /platform-rules --metrics=off --error
+```
+
+A finding blocks the pull request as it does here. Semgrep's default rules refuse SQL that `sqlalchemy.text()` is given as anything but a literal string, so a statement built with an f-string fails even when every part of it is a constant; write each statement out.
+
 
 ### terraform-checks
 
