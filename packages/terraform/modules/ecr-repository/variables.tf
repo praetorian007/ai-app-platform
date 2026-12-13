@@ -24,3 +24,14 @@ variable "kms_key_arn" {
   type        = string
   default     = null
 }
+
+variable "pull_role_arns" {
+  description = "IAM roles, usually other accounts' deploy roles, that may pull this repository's images and do nothing else. Each role still needs ecr:GetAuthorizationToken in its own policy."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for arn in var.pull_role_arns : can(regex("^arn:aws[a-z-]*:iam::[0-9]{12}:role/.+$", arn))])
+    error_message = "pull_role_arns must be IAM role ARNs, such as arn:aws:iam::123456789012:role/deploy."
+  }
+}

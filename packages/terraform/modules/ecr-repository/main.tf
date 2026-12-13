@@ -31,3 +31,19 @@ resource "aws_ecr_lifecycle_policy" "this" {
     }]
   })
 }
+
+# Other accounts' roles may read images, to copy a release into their own repository, and nothing
+# else. Without any, the repository has no policy and only its own account reaches it.
+resource "aws_ecr_repository_policy" "pull" {
+  count      = length(var.pull_role_arns) > 0 ? 1 : 0
+  repository = aws_ecr_repository.this.name
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "PullFromNamedRoles"
+      Effect    = "Allow"
+      Principal = { AWS = var.pull_role_arns }
+      Action    = ["ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
+    }]
+  })
+}

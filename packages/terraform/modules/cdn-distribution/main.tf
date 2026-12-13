@@ -32,31 +32,10 @@ resource "aws_cloudfront_function" "spa_routing" {
   code    = file("${path.module}/spa-routing.js")
 }
 
-# Hashed assets never change, so they are cached for a year.
-resource "aws_cloudfront_cache_policy" "assets" {
-  name        = "${var.name}-assets"
-  min_ttl     = 31536000
-  default_ttl = 31536000
-  max_ttl     = 31536000
-
-  parameters_in_cache_key_and_forwarded_to_origin {
-    enable_accept_encoding_brotli = true
-    enable_accept_encoding_gzip   = true
-
-    cookies_config {
-      cookie_behavior = "none"
-    }
-    headers_config {
-      header_behavior = "none"
-    }
-    query_strings_config {
-      query_string_behavior = "none"
-    }
-  }
-}
-
-# HTML and config.json are revalidated on every request: the pipeline uploads them with
-# Cache-Control: no-cache, which this policy honours.
+# Every file of the web build: each is kept for the max-age it was uploaded with. The pipeline uploads
+# HTML and config.json with Cache-Control: no-cache, so they are revalidated on every request, and the
+# hashed built files with a year, so they are kept for a year. There is no separate behaviour for the
+# built files' folder, so every address outside the API reaches the web interface.
 resource "aws_cloudfront_cache_policy" "pages" {
   name        = "${var.name}-pages"
   min_ttl     = 0
@@ -196,17 +175,6 @@ resource "aws_cloudfront_distribution" "this" { # nosemgrep: terraform.aws.secur
     compress                   = false
     cache_policy_id            = aws_cloudfront_cache_policy.api.id
     origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id
-    response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
-  }
-
-  ordered_cache_behavior {
-    path_pattern               = "/assets/*"
-    target_origin_id           = "web"
-    viewer_protocol_policy     = "redirect-to-https"
-    allowed_methods            = ["GET", "HEAD"]
-    cached_methods             = ["GET", "HEAD"]
-    compress                   = true
-    cache_policy_id            = aws_cloudfront_cache_policy.assets.id
     response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
   }
 

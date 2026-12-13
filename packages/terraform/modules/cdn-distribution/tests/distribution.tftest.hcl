@@ -37,7 +37,7 @@ run "api_uncached_and_https_only" {
   }
 }
 
-run "pages_routed_and_assets_cached" {
+run "pages_routed_and_files_kept_as_uploaded" {
   command = plan
 
   assert {
@@ -47,12 +47,17 @@ run "pages_routed_and_assets_cached" {
 
   assert {
     condition     = alltrue([for behaviour in aws_cloudfront_distribution.this.ordered_cache_behavior : length(behaviour.function_association) == 0])
-    error_message = "Single-page routing must not run on the API or the assets, so an API error is never replaced."
+    error_message = "Single-page routing must not run on the API, so an API error is never replaced."
   }
 
   assert {
-    condition     = aws_cloudfront_cache_policy.assets.min_ttl == 31536000 && aws_cloudfront_cache_policy.pages.default_ttl == 0
-    error_message = "Hashed assets must be cached for a year, and pages revalidated."
+    condition     = [for behaviour in aws_cloudfront_distribution.this.ordered_cache_behavior : behaviour.path_pattern] == ["/api/*"]
+    error_message = "The API must be the only behaviour besides the default, so every other address reaches the web interface."
+  }
+
+  assert {
+    condition     = aws_cloudfront_cache_policy.pages.min_ttl == 0 && aws_cloudfront_cache_policy.pages.default_ttl == 0 && aws_cloudfront_cache_policy.pages.max_ttl == 31536000
+    error_message = "Each file of the web build must be kept for the max-age it was uploaded with, up to a year, and revalidated without one."
   }
 }
 

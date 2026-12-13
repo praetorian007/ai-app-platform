@@ -24,3 +24,20 @@ variable "noncurrent_version_days" {
     error_message = "noncurrent_version_days must be at least 1."
   }
 }
+
+variable "policy_documents" {
+  description = "Further IAM policy documents (JSON) merged into the bucket's policy with its TLS-only rule, such as statements denying the deploy roles a change of the bucket's encryption or policy."
+  type        = list(string)
+  default     = []
+}
+
+variable "deny_other_encryption_keys" {
+  description = "Refuse a write that names any encryption but the bucket's own KMS key, as AWS documents. Needs kms_key_arn, and the S3 backend must name the same key (kms_key_id)."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.deny_other_encryption_keys || var.kms_key_arn != null
+    error_message = "deny_other_encryption_keys needs kms_key_arn."
+  }
+}

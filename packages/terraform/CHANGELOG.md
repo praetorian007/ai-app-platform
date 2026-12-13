@@ -2,6 +2,15 @@
 
 Each version's changes that an application would notice. A breaking change is a new major version.
 
+## 0.2.0
+
+- `ecr-repository`: the new input `pull_role_arns` names IAM roles, such as other accounts' deploy roles, that may pull the repository's images. The repository's policy grants them `ecr:BatchCheckLayerAvailability`, `ecr:BatchGetImage` and `ecr:GetDownloadUrlForLayer` and nothing else; each role still needs `ecr:GetAuthorizationToken` in its own policy. Without any, the repository has no policy, as before.
+- `cdn-distribution`: the `/assets/*` behaviour and its cache policy are removed. The built files go through the default behaviour, whose cache policy keeps each file for the `max-age` it was uploaded with, up to a year, so they are cached as before, and a page under `/assets/` now reaches the web interface rather than the bucket's 403. A plan shows the distribution updated in place and the `{name}-assets` cache policy destroyed.
+- `rds-postgres`: the new input `parameters` adds PostgreSQL parameters to the parameter group, each with its apply method, `immediate` (the default) or `pending-reboot` for a static parameter such as `shared_preload_libraries`. The module's own four cannot be given. Without any, the parameter group is unchanged.
+- `terraform-state-bucket`: the new input `policy_documents` merges further statements into the bucket's policy with its TLS-only rule, as `private-bucket` already does. The new input `deny_other_encryption_keys`, with `kms_key_arn`, adds AWS's documented statements refusing a write under any encryption but the bucket's key; the S3 backend must then set `kms_key_id`.
+- `terraform-state-bucket` and `private-bucket`: the encryption rule blocks SSE-C (`blocked_encryption_types = ["SSE-C"]`), which S3 has done on new buckets by default since April 2026. A plan shows the encryption configuration updated in place.
+- `terraform-state-bucket` has tests, run with `terraform test` against mocked providers.
+
 ## 0.1.0
 
 The first release: the modules the first application built, moved here unchanged apart from their documentation (the standard's work plan, Feature F03.3), with these changes:
