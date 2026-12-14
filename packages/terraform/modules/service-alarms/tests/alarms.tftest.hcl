@@ -100,3 +100,20 @@ run "a_response_time_needs_a_load_balancer" {
 
   expect_failures = [var.response_time_seconds]
 }
+
+run "the_alarms_plan_while_the_load_balancer_is_being_created" {
+  command = plan
+
+  module {
+    source = "./tests/unknown-load-balancer"
+  }
+
+  providers = {
+    aws = aws
+  }
+
+  assert {
+    condition     = keys(output.alarm_names) == ["cpu", "memory", "response_time", "running_tasks", "server_errors"]
+    error_message = "A service whose load balancer is not yet created must still plan all five alarms."
+  }
+}

@@ -2,10 +2,15 @@
 # recommended set: fewer running tasks than wanted and sustained CPU or memory use, and, for a service
 # behind a load balancer, server errors and slow responses. A worker that serves no requests has the
 # first three alone. Each notifies the topic when it fires and when it clears.
+#
+# Whether the service is behind a load balancer is decided by response_time_seconds, which is given with
+# the load balancer inputs and only then, and is known when the plan is made. The load balancer's ARN
+# suffix is not known until the load balancer exists, so a count decided by it fails to plan wherever the
+# load balancer is created in the same plan, as in a new environment or a test with a mocked provider.
 locals {
   actions              = [var.alarm_topic_arn]
   service              = { ClusterName = var.cluster_name, ServiceName = var.service_name }
-  behind_load_balancer = var.load_balancer_arn_suffix != null
+  behind_load_balancer = var.response_time_seconds != null
 }
 
 resource "aws_cloudwatch_metric_alarm" "running_tasks" {

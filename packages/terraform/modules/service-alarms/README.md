@@ -1,6 +1,6 @@
 # service-alarms
 
-This module creates the alarms for a service on ECS (the template's 12-aws-deployment.md#monitoring), from AWS's recommended set: fewer running tasks than wanted and sustained CPU or memory use, and, for a service behind a load balancer, server errors and slow responses. A worker that serves no requests gives none of `load_balancer_arn_suffix`, `target_group_arn_suffix` and `response_time_seconds`, and has the first three alarms alone. Each notifies the topic when it fires and when it clears.
+This module creates the alarms for a service on ECS (the template's 12-aws-deployment.md#monitoring), from AWS's recommended set: fewer running tasks than wanted and sustained CPU or memory use, and, for a service behind a load balancer, server errors and slow responses. A worker that serves no requests gives none of `load_balancer_arn_suffix`, `target_group_arn_suffix` and `response_time_seconds`, and has the first three alarms alone. `response_time_seconds` decides which, because the load balancer's ARN suffix is not known until the load balancer exists, and the alarms are often planned before then. Each notifies the topic when it fires and when it clears.
 
 ## Usage
 
@@ -29,7 +29,7 @@ Its tests, in `tests/`, run with `terraform test` against mocked providers.
 | `alarm_topic_arn` | `string` | Yes | The SNS topic the alarms notify, when they fire and when they clear. |
 | `utilisation_percent` | `number` | No | CPU and memory use, as a percentage, that raises an alarm after 15 minutes. |
 | `server_errors` | `number` | No | Responses with a 5xx status from the service in 5 minutes that raise an alarm. |
-| `response_time_seconds` | `number` | No | The p95 response time, in seconds, that raises an alarm after 15 minutes; null without a load balancer. |
+| `response_time_seconds` | `number` | No | The p95 response time, in seconds, that raises an alarm after 15 minutes; null without a load balancer. Whether it is given decides whether the load balancer's alarms are made, so it is a value known when the plan is made, never one taken from a resource. |
 
 ## Outputs
 
