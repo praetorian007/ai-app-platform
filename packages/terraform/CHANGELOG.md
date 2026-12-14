@@ -2,6 +2,10 @@
 
 Each version's changes that an application would notice. A breaking change is a new major version.
 
+## 0.3.1
+
+- `service-alarms`: whether the service is behind a load balancer, and so has the server-error and response-time alarms, is decided by `response_time_seconds`, a value known when the plan is made. In 0.3.0 it was decided by `load_balancer_arn_suffix`, which is not known until the load balancer exists, so a root that created the load balancer and the alarms in the same plan could not plan ("Invalid count argument"): every new environment, and every `terraform test` with a mocked provider (#98). Inputs and alarm addresses are unchanged, so a plan from 0.3.0 changes nothing. `response_time_seconds` is given as a value, never one taken from a resource.
+
 ## 0.3.0
 
 Support for a worker, an ECS service that serves no requests, as the template's pattern for asynchronous work describes. Nothing changes for a service behind a load balancer.

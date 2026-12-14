@@ -53,7 +53,7 @@ variable "server_errors" {
 }
 
 variable "response_time_seconds" {
-  description = "The p95 response time, in seconds, that raises an alarm after 15 minutes; null without a load balancer."
+  description = "The p95 response time, in seconds, that raises an alarm after 15 minutes; null without a load balancer. Whether it is given decides whether the load balancer's alarms are made, so it is a value known when the plan is made, never one taken from a resource."
   type        = number
   default     = null
 
