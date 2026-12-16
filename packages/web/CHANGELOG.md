@@ -2,6 +2,10 @@
 
 Each version's changes that an application would notice. A breaking change is a new major version.
 
+## 0.4.0
+
+- `everyPage` is new: every entry of a paged list (the template's 21-api.md, Pagination), read a page at a time by following `next_cursor`, for a page that offers the whole list, such as a list a person chooses from by typing. A list that has not ended within 1,000 pages, or the number given, fails with an error rather than reading forever. `PAGE_LIMIT` is 200, the most entries one page gives.
+
 ## 0.3.1
 
 - The package is published to the npm registry, by trusted publishing with provenance, and installs from there with no credential: `npm install --save-exact @{platform-owner}/ai-app-platform-web@0.3.1`. It is still published to GitHub Packages, which needs a token to read, and the same file is attached to the release. The code is unchanged from 0.3.0.

@@ -1,9 +1,9 @@
-"""Common schema definitions shared across the API: errors, pagination and decimal values."""
+"""Common schema definitions shared across the API: errors, pagination, record versions and decimal values."""
 
 import re
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any
+from typing import Annotated, Any
 
 from pydantic import BaseModel, Field, GetCoreSchemaHandler, GetJsonSchemaHandler
 from pydantic.json_schema import JsonSchemaValue
@@ -58,6 +58,18 @@ class PaginatedResponse[T](BaseModel):
 
     data: list[T] = Field(..., description="List of items")
     pagination: PaginationMeta = Field(..., description="Pagination metadata")
+
+
+# PostgreSQL's INTEGER, which holds a record's `version` column (the template's 30-data-model.md).
+VERSION_MAXIMUM = 2**31 - 1
+
+# The version of a record a change was made from (the template's AR-21), as a request gives it: a JSON
+# whole number alone. A plain `int` would read the text "2" or the number 2.0 as 2, where the template's
+# 21-api.md (Validation) refuses a value of another type (AR-32).
+Version = Annotated[
+    int,
+    Field(strict=True, ge=1, le=VERSION_MAXIMUM, description="The version of the record the change was made from"),
+]
 
 
 @dataclass(frozen=True)

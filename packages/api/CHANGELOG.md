@@ -2,6 +2,11 @@
 
 Each version's changes that an application would notice. A breaking change is a new major version.
 
+## 0.14.0
+
+- `ai_app_platform.schemas.Version` is new: the version of a record a change was made from (the template's AR-21), as a request gives it. It takes a JSON whole number from 1 to 2,147,483,647, PostgreSQL's `INTEGER` maximum, and refuses anything else with 400, such as the text `"2"`, the number `2.0` or `true`, which a plain `int` would read as 2 or 1 (the template's 21-api.md, Validation). A field is `version: Version`.
+- `python -m ai_app_platform.rule_removal REMOVALS.toml` is new: it carries out the template's procedure in 11-local-development.md, "Checking that tests catch a removed rule". It makes each removal a TOML file lists alone, in a worktree beside the repository, runs the tests the entry names, restores the file and reports each removal as caught, survived, expected to survive with its reason, invalid or timed out. It exits 0 only when every removal is caught or expected. Each set of tests must pass unbroken first. The module's description gives the file's format. It uses only the standard library.
+
 ## 0.13.0
 
 - The migration helpers take a `schema`, for an application that keeps its tables in a named schema: `create_platform_tables(schema=...)`, `grant_runtime(..., schema=...)`, `revoke_runtime(..., schema=...)`, `add_platform_change_stamps(schema=...)` and `drop_platform_change_stamps(schema=...)`. The schema must already exist. With a schema, `grant_runtime` also gives the runtime user `USAGE` on it, which `revoke_runtime` leaves in place. Without one, each helper does what it did before. The platform's models name no schema: the application's session factory places them in its schema with SQLAlchemy's `schema_translate_map`.

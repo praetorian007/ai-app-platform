@@ -13,12 +13,13 @@ This folder holds the platform code every FastAPI application built from the AI 
 | `middleware` | Correlation and request IDs, request logging, unexpected errors |
 | `errors` | The error response shape, `error_body`, and `install_error_handlers` |
 | `routes` | `GET /api/health` (`routes.health`) and the `/api/auth/` sign-in endpoints (`routes.auth`) |
-| `schemas` | The error and pagination schemas, and `DecimalString` for decimal values, which travel as strings |
+| `schemas` | The error and pagination schemas, `Version` for the version a change was made from, and `DecimalString` for decimal values, which travel as strings |
 | `migrations` | `grant_runtime` (read and write, append-only or read-only, as `RuntimeAccess` names) and `revoke_runtime` for the runtime database user, and `create_platform_tables` for a new application's first migration, each in the database's search path or a named schema |
 | `logging_config` | One JSON log formatter |
 | `semgrep` | Semgrep rules for the application's API, which the `security-checks` workflow runs at this package's version: `filter-in-the-database` (the template's 99-generation-rules.md, Layers) |
 | `testing` | `TestIssuer`, a key pair an application's tests sign tokens with |
 | `schema_checks` | `keys_without_insert_sentinel` and `foreign_keys_without_index`, which an application's tests assert are empty, for the template's key and foreign key index conventions |
+| `rule_removal` | `python -m ai_app_platform.rule_removal REMOVALS.toml`, run from the repository root: breaks each rule a change adds in turn, in a separate worktree, and reports whether its tests caught it (the template's 11-local-development.md, Checking that tests catch a removed rule) |
 
 ## Installing it
 
