@@ -6,6 +6,7 @@ export { EnvironmentBanner } from "./environment-banner";
 export { ErrorNotice } from "./error-notice";
 export { LocalDate } from "./local-date";
 export { NavLink } from "./nav-link";
+export { everyPage, MOST_PAGES, PAGE_LIMIT, type Page } from "./paging";
 export { navigation, signIn, signInAddress } from "./navigation";
 export { RequirePermission } from "./route-guard";
 export { SessionProvider } from "./session-provider";

@@ -12,6 +12,7 @@ This folder holds the platform code every React web interface built from the AI 
 | `EnvironmentBanner`, `loadConfig`, `AppConfig`                          | The environment's name on every page except production, from the deployed `config.json`                                                                                                                                                            |
 | `LocalDate`                                                             | A UTC timestamp in the browser's time zone and locale                                                                                                                                                                                              |
 | `NavLink`                                                               | A sidebar link, highlighted for the current section                                                                                                                                                                                                |
+| `everyPage`, `PAGE_LIMIT`, `MOST_PAGES`, `Page`                         | Every entry of a paged list, following each `next_cursor`, for a page that offers the whole list. A list that has not ended within the most pages fails rather than reads forever                                                                  |
 
 React and React Router are peer dependencies: the application provides them, so both share one copy.
 
