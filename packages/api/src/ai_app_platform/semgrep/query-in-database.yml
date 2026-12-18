@@ -22,11 +22,15 @@ rules:
       - pattern: "len($DB.scalars(...).all())"
       - pattern: "len(list($DB.scalars(...)))"
       - pattern: "len(list($DB.scalars(...).all()))"
+      - pattern: "len($DB.scalars(...).unique().all())"
+      - pattern: "len(list($DB.scalars(...).unique().all()))"
       - pattern: "len($DB.execute(...).all())"
       - pattern: "sorted($DB.scalars(...), ...)"
       - pattern: "$DB.scalars(...).all()[$N]"
       - pattern: "list($DB.scalars(...))[$N]"
       - pattern: "list($DB.scalars(...).all())[$N]"
+      - pattern: "$DB.scalars(...).unique().all()[$N]"
+      - pattern: "list($DB.scalars(...).unique().all())[$N]"
       - patterns:
           - pattern-either:
               - pattern-inside: |
@@ -43,6 +47,12 @@ rules:
                   ...
               - pattern-inside: |
                   $ROWS = list($DB.scalars(...).all())
+                  ...
+              - pattern-inside: |
+                  $ROWS = $DB.scalars(...).unique().all()
+                  ...
+              - pattern-inside: |
+                  $ROWS = list($DB.scalars(...).unique().all())
                   ...
               - pattern-inside: |
                   $ROWS = list($DB.execute(...))
