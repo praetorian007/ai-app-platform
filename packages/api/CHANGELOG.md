@@ -2,6 +2,10 @@
 
 Each version's changes that an application would notice. A breaking change is a new major version.
 
+## 0.16.0
+
+- The `filter-in-the-database` Semgrep rule also reports rows read with `session.scalars(...).unique().all()`, as a query that joins related rows reads them, and then counted, indexed or filtered in Python, with or without `list(...)` around them. 0.15.0 missed that form. **An application may get new findings**, such as a page split written with `len()` on such rows; `split_page` replaces it, as it does for the forms 0.15.0 added.
+
 ## 0.15.0
 
 - `ai_app_platform.paging.split_page(rows, limit)` is new: a list query reads `limit + 1` rows so the database says whether another page follows, and `split_page` returns the page and its last row, from which the next cursor is made, or `None` at the end of the list (the template's 21-api.md, Pagination).

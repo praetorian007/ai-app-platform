@@ -50,7 +50,42 @@ def flagged() -> None:
     # ruleid: filter-in-the-database
     second = list(db.scalars(q).all())[1]
 
-    print(active, count, first, current, total, has_more, last, matching, pair_count, all_count, second)
+    joined = list(db.scalars(q).unique().all())
+    # ruleid: filter-in-the-database
+    joined_more = len(joined) > 50
+
+    joined_rows = db.scalars(q).unique().all()
+    # ruleid: filter-in-the-database
+    joined_active = [r for r in joined_rows if r.is_active]
+
+    # ruleid: filter-in-the-database
+    joined_count = len(db.scalars(q).unique().all())
+
+    # ruleid: filter-in-the-database
+    joined_list_count = len(list(db.scalars(q).unique().all()))
+
+    # ruleid: filter-in-the-database
+    joined_first = db.scalars(q).unique().all()[0]
+
+    # ruleid: filter-in-the-database
+    joined_list_first = list(db.scalars(q).unique().all())[0]
+
+    print(
+        active,
+        count,
+        first,
+        current,
+        total,
+        has_more,
+        last,
+        matching,
+        pair_count,
+        all_count,
+        second,
+        joined_more,
+        joined_active,
+    )
+    print(joined_count, joined_list_count, joined_first, joined_list_first)
 
 
 def allowed() -> None:
@@ -63,4 +98,7 @@ def allowed() -> None:
     # ok: filter-in-the-database
     page, page_last = split_page(list(db.scalars(q.limit(51))), 50)
 
-    print(active, by_code, page, page_last)
+    # ok: filter-in-the-database
+    joined_page, joined_last = split_page(list(db.scalars(q.limit(51)).unique().all()), 50)
+
+    print(active, by_code, page, page_last, joined_page, joined_last)
