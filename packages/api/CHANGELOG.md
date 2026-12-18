@@ -2,6 +2,12 @@
 
 Each version's changes that an application would notice. A breaking change is a new major version.
 
+## 0.15.0
+
+- `ai_app_platform.paging.split_page(rows, limit)` is new: a list query reads `limit + 1` rows so the database says whether another page follows, and `split_page` returns the page and its last row, from which the next cursor is made, or `None` at the end of the list (the template's 21-api.md, Pagination).
+- `ai_app_platform.schema_checks.constraints_not_matching(metadata, connection)` is new: each check or unique constraint the models and the migrated schema disagree on, by name, including whether a unique constraint treats nulls as equal (`NULLS NOT DISTINCT`). Alembic's `compare_metadata` leaves both out. An application's tests assert it returns an empty list, as they do for the other schema checks.
+- The `filter-in-the-database` Semgrep rule also reports rows read with `list(session.scalars(...).all())`, `list(session.execute(...))` or `list(session.execute(...).all())` and then counted, indexed or filtered in Python, which it missed before. **An application may get new findings** when the `security-checks` workflow runs this version's rules: a page split written as `len(rows) > limit` on such rows is one, and `split_page` replaces it. The rule's message names `split_page`.
+
 ## 0.14.0
 
 - `ai_app_platform.schemas.Version` is new: the version of a record a change was made from (the template's AR-21), as a request gives it. It takes a JSON whole number from 1 to 2,147,483,647, PostgreSQL's `INTEGER` maximum, and refuses anything else with 400, such as the text `"2"`, the number `2.0` or `true`, which a plain `int` would read as 2 or 1 (the template's 21-api.md, Validation). A field is `version: Version`.
