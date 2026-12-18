@@ -7,8 +7,9 @@ rules:
     severity: ERROR
     message: >-
       Rows are loaded and then filtered, counted or picked in Python. Do it in the query's WHERE,
-      JOIN, ORDER BY or LIMIT instead (the template's 99-generation-rules.md, Layers). Where a rule
-      cannot be expressed in SQL, say why in a comment and add `# nosemgrep: filter-in-the-database`.
+      JOIN, ORDER BY or LIMIT instead (the template's 99-generation-rules.md, Layers). To split a page
+      from the extra row a `LIMIT limit + 1` query reads, use `ai_app_platform.paging.split_page`. Where
+      a rule cannot be expressed in SQL, say why in a comment and add `# nosemgrep: filter-in-the-database`.
     paths:
       exclude:
         - "tests/"
@@ -20,10 +21,12 @@ rules:
       - pattern: "next($X for $X in $DB.scalars(...) if $COND)"
       - pattern: "len($DB.scalars(...).all())"
       - pattern: "len(list($DB.scalars(...)))"
+      - pattern: "len(list($DB.scalars(...).all()))"
       - pattern: "len($DB.execute(...).all())"
       - pattern: "sorted($DB.scalars(...), ...)"
       - pattern: "$DB.scalars(...).all()[$N]"
       - pattern: "list($DB.scalars(...))[$N]"
+      - pattern: "list($DB.scalars(...).all())[$N]"
       - patterns:
           - pattern-either:
               - pattern-inside: |
@@ -37,6 +40,15 @@ rules:
                   ...
               - pattern-inside: |
                   $ROWS = $DB.execute(...).all()
+                  ...
+              - pattern-inside: |
+                  $ROWS = list($DB.scalars(...).all())
+                  ...
+              - pattern-inside: |
+                  $ROWS = list($DB.execute(...))
+                  ...
+              - pattern-inside: |
+                  $ROWS = list($DB.execute(...).all())
                   ...
           - pattern-either:
               - pattern: "[$X for $X in $ROWS if $COND]"

@@ -18,7 +18,8 @@ This folder holds the platform code every FastAPI application built from the AI 
 | `logging_config` | One JSON log formatter |
 | `semgrep` | Semgrep rules for the application's API, which the `security-checks` workflow runs at this package's version: `filter-in-the-database` (the template's 99-generation-rules.md, Layers) |
 | `testing` | `TestIssuer`, a key pair an application's tests sign tokens with |
-| `schema_checks` | `keys_without_insert_sentinel` and `foreign_keys_without_index`, which an application's tests assert are empty, for the template's key and foreign key index conventions |
+| `schema_checks` | `keys_without_insert_sentinel`, `foreign_keys_without_index` and `constraints_not_matching`, which an application's tests assert are empty, for the template's key, foreign key index and constraint conventions |
+| `paging` | `split_page`, which separates a page from the extra row a `LIMIT limit + 1` query reads to show another page follows |
 | `rule_removal` | `python -m ai_app_platform.rule_removal REMOVALS.toml`, run from the repository root: breaks each rule a change adds in turn, in a separate worktree, and reports whether its tests caught it (the template's 11-local-development.md, Checking that tests catch a removed rule) |
 
 ## Installing it
