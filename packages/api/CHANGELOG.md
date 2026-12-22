@@ -6,6 +6,8 @@ Each version's changes that an application would notice. A breaking change is a 
 
 - `ai_app_platform.auth.sessions.delete_sessions_of(db, subject)` is new: it deletes every session of one person and returns how many, so an application can end someone's access at once when it is withdrawn or their permissions change. Before, their sessions kept the permissions they had at sign-in until they ended.
 - **`SESSION_IDLE_MINUTES` can be at most 60 and `SESSION_MAX_HOURS` at most 24**, NIST SP 800-63B-4's recommendations for AAL2. An application set higher does not start. The defaults, 30 and 10, are unchanged.
+- The log formatter leaves out more fields that name a credential or a person: any name ending in `_token`, `_secret`, `_password`, `_cookie`, `_authorization`, `_api_key`, `_private_key`, `_email`, `_oid` or `_subject`, and names such as `client_assertion`, `database_url` and `preferred_username`. Hyphens and capitals make no difference, so `accessToken` and `Set-Cookie` are covered. It also looks inside mappings, lists and tuples, so a logged set of headers no longer includes `Authorization`. Before, only eight exact names were left out, and only at the top level.
+- A field passed through `extra` no longer replaces the line's own `timestamp`, `level`, `logger`, `message`, `correlation_id` or `request_id`. A job outside a request, which has neither ID, may still give its own.
 
 ## 0.17.0
 

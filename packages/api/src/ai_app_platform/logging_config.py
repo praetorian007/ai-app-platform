@@ -2,23 +2,46 @@
 
 Every log line is one JSON object on standard output, with the timestamp (UTC, ISO 8601), level,
 logger, message, correlation ID and request ID, plus every field passed through `extra` except those
-in the deny list. Exceptions are logged by type and stack frames, without their messages.
+that name a credential or personal information, at any depth. A field passed through `extra` never
+replaces one of the standard values. Exceptions are logged by type and stack frames, without their
+messages.
 """
 
 import json
 import logging
+import re
 import sys
 import traceback
+from collections.abc import Mapping
 from contextvars import ContextVar
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 # Set by the correlation middleware for the request being handled; None outside a request.
 correlation_id_var: ContextVar[str | None] = ContextVar("correlation_id", default=None)
 request_id_var: ContextVar[str | None] = ContextVar("request_id", default=None)
 
-# `extra` fields that are never logged, compared without regard to case.
-DENIED_FIELDS = frozenset({"authorization", "cookie", "token", "password", "email", "name", "oid", "subject"})
+# Fields that are never logged, at any depth of `extra`. Names are compared as lower-case words joined
+# by underscores, so `Set-Cookie`, `setCookie` and `set_cookie` are one name.
+DENIED_FIELDS = frozenset(
+    (
+        *("authorization", "cookie", "token", "password", "email", "name", "oid", "subject"),
+        *("secret", "api_key", "private_key", "client_assertion", "code_verifier"),
+        *("connection_string", "database_url", "dsn"),
+        *("display_name", "actor_name", "given_name", "family_name", "preferred_username", "upn"),
+    )
+)
+
+# Nor is a name that ends in one of these words, such as `access_token` or `client_secret`. A name that
+# only starts with one, such as `secret_arn`, is an identifier, and a count such as `prompt_tokens` is not
+# a token.
+DENIED_ENDINGS = (
+    *("_authorization", "_cookie", "_token", "_password", "_secret", "_api_key", "_private_key"),
+    *("_email", "_oid", "_subject"),
+)
+
+# How deep a value in `extra` is written. Deeper values, and so any that contain themselves, are left out.
+MAX_DEPTH = 6
 
 # Attributes every LogRecord has; anything else on a record came from `extra`. uvicorn's
 # `color_message` repeats the message with terminal colour codes.
@@ -42,11 +65,47 @@ class JsonFormatter(logging.Formatter):
             "request_id": request_id_var.get(),
         }
         for key, value in vars(record).items():
-            if key not in _RECORD_ATTRIBUTES and key.lower() not in DENIED_FIELDS:
-                entry[key] = value
+            # A standard value is never replaced. An ID that is None, outside a request, may be given.
+            if key not in _RECORD_ATTRIBUTES and not is_denied(key) and entry.get(key) is None:
+                entry[key] = without_denied_fields(value)
         if record.exc_info and record.exc_info[1] is not None:
             entry["exception"] = describe_exception(record.exc_info[1])
         return json.dumps(entry, default=str)
+
+
+def is_denied(name: str) -> bool:
+    """Whether a field of this name is never logged."""
+    words = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|[^A-Za-z0-9]+", "_", name).strip("_").lower()
+    return words in DENIED_FIELDS or words.endswith(DENIED_ENDINGS)
+
+
+def without_denied_fields(value: Any, depth: int = 1) -> Any:
+    """The value with every denied field inside it left out, however deep.
+
+    Mappings, lists and tuples are looked into, so headers are covered both as a mapping and as ASGI's
+    list of name and value pairs. Any other object is written as its text, unexamined.
+    """
+    if not isinstance(value, Mapping | list | tuple):
+        return value
+    if depth > MAX_DEPTH:
+        return "(too deep to log)"
+    if isinstance(value, Mapping):
+        fields = {_text(key): item for key, item in cast(Mapping[Any, Any], value).items()}
+        return {key: without_denied_fields(item, depth + 1) for key, item in fields.items() if not is_denied(key)}
+    items = cast(list[Any] | tuple[Any, ...], value)
+    return [without_denied_fields(item, depth + 1) for item in items if not _is_denied_pair(item)]
+
+
+def _is_denied_pair(item: Any) -> bool:
+    """Whether an item of a list is a (name, value) pair with a denied name, as in ASGI's headers."""
+    if not isinstance(item, tuple) or not item:
+        return False
+    name, *rest = cast(tuple[Any, ...], item)
+    return len(rest) == 1 and isinstance(name, str | bytes) and is_denied(_text(name))
+
+
+def _text(name: Any) -> str:
+    return name.decode("latin-1") if isinstance(name, bytes) else str(name)
 
 
 def describe_exception(exc: BaseException) -> list[dict[str, str]]:
