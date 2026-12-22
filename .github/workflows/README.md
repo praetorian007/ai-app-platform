@@ -256,7 +256,7 @@ This workflow deploys a build to one environment (the template's 13-delivery-pip
 | `role-arn` | Yes |  | The deploy role to assume through OIDC |
 | `state-bucket` | Yes |  | The Terraform state bucket |
 | `state-key` | Yes |  | The environment's state file in the bucket |
-| `build-run-id` | No |  | The run that built the release to deploy; empty for this run |
+| `build-run-id` | No |  | The run that built the release to deploy, which must have succeeded, been started by a push or by hand, and be of a commit on the default branch; empty for this run |
 | `app-settings-json` | Yes |  | The application's settings for this environment, as a JSON object of names and values; none is secret |
 | `further-services` | No | `[]` | Further ECS services updated with the API, such as a worker, as a JSON array of objects naming the Terraform outputs that hold each one's service name and task definition family, for example `[{"service-output": "worker_service_name", "task-family-output": "worker_task_family"}]` |
 | `health-path` | No | `/api/health` | The path checked through CloudFront after deploying |
