@@ -1,4 +1,5 @@
-"""Correlation ID middleware for request tracing (specs/20-api-scaffold.md#middleware). Platform module."""
+"""Correlation ID middleware for request tracing, and the default Cache-Control
+(specs/20-api-scaffold.md#middleware). Platform module."""
 
 import re
 import uuid
@@ -22,6 +23,8 @@ class CorrelationMiddleware(BaseHTTPMiddleware):
     - Generates unique X-Request-ID for each request
     - Stores both in request state for access in routes, and in context variables for logging
     - Echoes both in response headers
+    - Marks a response that names no Cache-Control as no-store, so nothing between the API and the
+      person keeps it or answers another request with it; a route that may be cached sets its own
     """
 
     async def dispatch(
@@ -52,5 +55,6 @@ class CorrelationMiddleware(BaseHTTPMiddleware):
         # Echo in response headers
         response.headers["X-Correlation-ID"] = correlation_id
         response.headers["X-Request-ID"] = request_id
+        response.headers.setdefault("Cache-Control", "no-store")
 
         return response
