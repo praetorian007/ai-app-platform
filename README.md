@@ -33,7 +33,7 @@ A package is released by pushing its version tag from `main`, which runs [`relea
 
    Push one release tag at a time, and wait for its release to finish before pushing the next. GitHub starts no workflow for any of the tags when more than three are pushed together, and a release tag cannot then be deleted to push it again.
 
-The workflow refuses a tag whose version differs from the package's, which is not on `main`, or which has no changelog entry. It runs the package's checks again, publishes it, and creates the GitHub release.
+The workflow refuses a tag whose version differs from the package's, which is not on `main`, or which has no changelog entry. It runs the package's checks again, publishes it, and creates the GitHub release. A release of the web platform waits, once built, for approval in the `npm` environment.
 
 Release tags cannot be moved or deleted once pushed ([`release-tags.json`](.github/rulesets/release-tags.json)), and a published release cannot be changed (the repository's release immutability), since applications install by the tag or the commit it names. A tag that fails its checks is left in place, and the fix is released as the next version.
 
@@ -52,6 +52,7 @@ gh api -X POST repos/{owner}/{repo}/rulesets --input .github/rulesets/release-ta
 |---|---|
 | [`main.json`](.github/rulesets/main.json) | Changes reach `main` only by pull request, after the checks in `ci.yml` pass; `main` cannot be deleted or force-pushed |
 | [`release-tags.json`](.github/rulesets/release-tags.json) | Release tags cannot be moved or deleted, by anyone |
+| [`release-tag-creation.json`](.github/rulesets/release-tag-creation.json) | Release tags are created only by a repository administrator (role 5). It is apart from `release-tags.json` so that its bypass does not let an administrator move or delete one |
 
 A check added to `ci.yml` is added to `main.json`'s required checks in the same pull request, and applied once merged.
 
@@ -59,12 +60,22 @@ The other settings, which have no file, are set by an administrator:
 
 | Setting | Where | Value |
 |---|---|---|
+| The `npm` environment | Settings → Environments | Required reviewers: whoever approves releases. Deployment branches and tags: the tag pattern `web-v*` only. Administrators cannot bypass the rules |
 | Release immutability | Settings → General → Releases | On |
 | Approval for fork pull request workflows | Settings → Actions → General | Require approval for all external contributors |
 | Require actions to be pinned to a full-length commit SHA | Settings → Actions → General | On |
 | Workflow permissions | Settings → Actions → General | Read repository contents and packages permissions |
 | Secret scanning and push protection | Settings → Advanced Security | On |
 | Dependabot security updates | Settings → Advanced Security | On |
+
+The web platform's package has settings on npmjs.com, set by its owner:
+
+| Setting | Value |
+|---|---|
+| Trusted publisher | This repository, the workflow `release.yml` and the environment `npm` |
+| Publishing access | Require two-factor authentication and disallow tokens |
+
+The environment is named in both places on purpose. A tag's workflow file comes from the commit it names, so someone able to push a tag could remove `environment: npm` from it; npm then refuses to publish. Create the environment and its rules before naming it on npmjs.com: GitHub creates a missing environment, with no rules, when a job first names it.
 
 ## Contributing
 

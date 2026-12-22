@@ -6,7 +6,7 @@
 # - API platform: installed by uv from the tag; its wheel and source are attached to the release.
 # - Web platform: published to the npm registry by trusted publishing, with provenance, and installed
 #   from there with no credential; the same file is published to GitHub Packages and attached to the
-#   release.
+#   release. It waits for approval in the npm environment.
 # - Mock identity provider: built, scanned with Trivy, and pushed to GitHub Container Registry.
 # - Terraform modules: used by their git source at the commit the tag names, which the release records.
 # - Reusable workflows: called at the tag's commit SHA, which the release records.
@@ -138,16 +138,18 @@ jobs:
     with:
       working-directory: packages/web
 
-  web-release:
-    name: Release the web platform
+  # The build runs the package's dependencies, so it has a job of its own, which cannot ask for the
+  # run's OIDC identity or write to the repository, and shares no runner with the job that can.
+  web-build:
+    name: Build the web platform
     needs: [version, web-checks]
     runs-on: ubuntu-24.04
     permissions:
-      contents: write
-      packages: write
-      # npm's trusted publishing: the run's OIDC identity publishes to the npm registry, and npm records
-      # provenance for it, so no npm token is stored.
-      id-token: write
+      contents: read
+    outputs:
+      name: ${{ steps.package.outputs.name }}
+      filename: ${{ steps.pack.outputs.filename }}
+      integrity: ${{ steps.pack.outputs.integrity }}
     defaults:
       run:
         working-directory: packages/web
@@ -172,7 +174,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: packages/web/.nvmrc
-          registry-url: https://registry.npmjs.org
 
       - name: Install from the lock file
         run: npm ci --ignore-scripts
@@ -190,11 +191,52 @@ jobs:
           echo "filename=$filename" >> "$GITHUB_OUTPUT"
           echo "integrity=$integrity" >> "$GITHUB_OUTPUT"
 
-      # Trusted publishing, set up on npmjs.com for this repository and this workflow file. --provenance
-      # makes the publish fail, rather than go ahead without it, if npm cannot record where it was built.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-package
+          path: packages/web/${{ steps.pack.outputs.filename }}
+          if-no-files-found: error
+          retention-days: 7
+
+  # Runs in the npm environment, whose reviewer approves each release, and installs and builds nothing.
+  # A tag's commit supplies this file, so the approval cannot rest on it alone: npm's trusted publisher
+  # names the environment too, and refuses a run whose workflow left it out (README, "Repository
+  # settings").
+  web-release:
+    name: Release the web platform
+    needs: [version, web-build]
+    runs-on: ubuntu-24.04
+    environment: npm
+    permissions:
+      contents: write
+      packages: write
+      # npm's trusted publishing: the run's OIDC identity publishes to the npm registry, and npm records
+      # provenance for it, so no npm token is stored.
+      id-token: write
+    defaults:
+      run:
+        working-directory: packages/web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: packages/web/.nvmrc
+          registry-url: https://registry.npmjs.org
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-package
+          path: packages/web
+
+      # Trusted publishing, set up on npmjs.com for this repository, this workflow file and the npm
+      # environment. --provenance makes the publish fail, rather than go ahead without it, if npm cannot
+      # record where it was built.
       - name: Publish to the npm registry
         env:
-          TARBALL: ${{ steps.pack.outputs.filename }}
+          TARBALL: ${{ needs.web-build.outputs.filename }}
         run: npm publish --ignore-scripts --access public --provenance "./$TARBALL"
 
       # GitHub Packages, for applications that installed from it before the npm registry. Its address and
@@ -202,7 +244,7 @@ jobs:
       - name: Publish to GitHub Packages
         env:
           NODE_AUTH_TOKEN: ${{ github.token }}
-          TARBALL: ${{ steps.pack.outputs.filename }}
+          TARBALL: ${{ needs.web-build.outputs.filename }}
         run: |
           # shellcheck disable=SC2016  # npm expands the variable, so the token is never written out
           printf '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}\n' > "$RUNNER_TEMP/github-packages.npmrc"
@@ -214,9 +256,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           VERSION: ${{ needs.version.outputs.version }}
-          PACKAGE: ${{ steps.package.outputs.name }}
-          TARBALL: ${{ steps.pack.outputs.filename }}
-          INTEGRITY: ${{ steps.pack.outputs.integrity }}
+          PACKAGE: ${{ needs.web-build.outputs.name }}
+          TARBALL: ${{ needs.web-build.outputs.filename }}
+          INTEGRITY: ${{ needs.web-build.outputs.integrity }}
         run: |
           notes=$(cat <<NOTES
           Published to the npm registry, with provenance, as \`$PACKAGE@$VERSION\`. Install it with no credential:
