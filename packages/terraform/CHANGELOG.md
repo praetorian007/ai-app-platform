@@ -2,6 +2,10 @@
 
 Each version's changes that an application would notice. A breaking change is a new major version.
 
+## Unreleased
+
+- `web-acl`: the requests AWS WAF blocks or counts are logged to a CloudWatch log group, `aws-waf-logs-{name}` in us-east-1, with the `Authorization`, `Cookie` and `X-CSRF-Token` headers redacted. The new input `log_retention_days` is how long it is kept, 30 days by default, and the new output `log_group_name` names it. Before, nothing recorded a blocked request beyond AWS WAF's own samples. A plan shows the log group and the logging configuration created. The identity that applies it needs the permissions the module's README lists.
+
 ## 0.4.0
 
 - `cdn-distribution`: the API's behaviour uses AWS's managed `CachingDisabled` cache policy instead of the module's own, so CloudFront neither caches an API response nor answers simultaneous requests with one response. `Authorization` now reaches the API through the origin request policy alone. A plan shows the distribution updated in place and the `{name}-api` cache policy destroyed. The identity that plans and applies needs `cloudfront:ListCachePolicies` and `cloudfront:GetCachePolicy`.
