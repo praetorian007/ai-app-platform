@@ -1,6 +1,6 @@
 # internal-load-balancer
 
-This module creates an internal Application Load Balancer, reachable only from inside the VPC, with one HTTPS listener forwarding to IP targets (Fargate tasks) (the template's 12-aws-deployment.md#compute). Access logs would need their own bucket; every request is already logged by the API, with its correlation ID, and at the edge by CloudFront and AWS WAF. nosemgrep: terraform.aws.security.aws-elb-access-logs-not-enabled.aws-elb-access-logs-not-enabled
+This module creates an internal Application Load Balancer, reachable only from inside the VPC, with one HTTPS listener forwarding to IP targets (Fargate tasks) (the template's 12-aws-deployment.md#compute). Access logs would need their own bucket; every request that reaches the API is already logged by it, with its correlation ID, and those AWS WAF blocks are logged by the web ACL. nosemgrep: terraform.aws.security.aws-elb-access-logs-not-enabled.aws-elb-access-logs-not-enabled
 
 ## Usage
 

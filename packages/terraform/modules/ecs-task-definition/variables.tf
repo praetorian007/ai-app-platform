@@ -54,6 +54,23 @@ variable "secrets" {
   default     = {}
 }
 
+variable "read_only_root_filesystem" {
+  description = "Whether the container's root filesystem is read-only, so nothing can change the code it runs. The container can then write only to writable_paths, and ECS Exec does not work."
+  type        = bool
+  default     = false
+}
+
+variable "writable_paths" {
+  description = "Absolute paths the container may write to, each an empty volume that lasts as long as the task, such as /tmp. The image must declare each as a VOLUME; otherwise the volume belongs to root, and a non-root user cannot write to it."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for path in var.writable_paths : can(regex("^(/[A-Za-z0-9_][A-Za-z0-9_.-]*)+$", path))])
+    error_message = "Each writable path must be absolute, below the root, and without a trailing slash."
+  }
+}
+
 variable "execution_role_arn" {
   description = "The role ECS uses to pull the image, write logs and read the secrets."
   type        = string

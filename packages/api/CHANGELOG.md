@@ -2,6 +2,15 @@
 
 Each version's changes that an application would notice. A breaking change is a new major version.
 
+## 0.18.0
+
+- `ai_app_platform.auth.sessions.delete_sessions_of(db, subject)` is new: it deletes every session of one person and returns how many, so an application can end someone's access at once when it is withdrawn or their permissions change. Before, their sessions kept the permissions they had at sign-in until they ended.
+- **`SESSION_IDLE_MINUTES` can be at most 60 and `SESSION_MAX_HOURS` at most 24**, NIST SP 800-63B-4's recommendations for AAL2. An application set higher does not start. The defaults, 30 and 10, are unchanged.
+- The log formatter leaves out more fields that name a credential or a person: any name ending in `_token`, `_secret`, `_password`, `_cookie`, `_authorization`, `_api_key`, `_private_key`, `_email`, `_oid` or `_subject`, and names such as `client_assertion`, `database_url` and `preferred_username`. Hyphens and capitals make no difference, so `accessToken` and `Set-Cookie` are covered. It also looks inside mappings, lists and tuples, so a logged set of headers no longer includes `Authorization`. Before, only eight exact names were left out, and only at the top level.
+- A field passed through `extra` no longer replaces the line's own `timestamp`, `level`, `logger`, `message`, `correlation_id` or `request_id`. A job outside a request, which has neither ID, may still give its own.
+- **A statement may run for 30 seconds at most.** Every connection starts with PostgreSQL's `statement_timeout` set from the new setting `DATABASE_STATEMENT_TIMEOUT_SECONDS`, which defaults to 30. A statement that runs longer ends with SQLSTATE 57014, and the request answers 500. Before, it ran until it finished, holding one of the pool's connections after CloudFront had given up on the request. **Set it to `0`, for no limit, where migrations run, and to `0` or a higher limit for a job with longer statements**; otherwise a long one that worked before is ended.
+- An application whose `DATABASE_LOCK_TIMEOUT_SECONDS` is 30 or more must raise `DATABASE_STATEMENT_TIMEOUT_SECONDS` above it, or set it to `0`, to start.
+
 ## 0.17.0
 
 - `CorrelationMiddleware` adds `Cache-Control: no-store` to a response that has no `Cache-Control`, including the sign-in endpoints' and error responses. A route that may be cached sets its own header, as before, and keeps it; one that relied on a browser revalidating a response with an `ETag` and no `Cache-Control` now needs `private, no-cache`.

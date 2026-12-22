@@ -16,6 +16,25 @@ The commit is the one a release tag names, taken as [Using a module](../../READM
 
 Its tests, in `tests/`, run with `terraform test` against mocked providers.
 
+## A read-only root filesystem
+
+With `read_only_root_filesystem = true`, someone who gains control of the application cannot change its code or leave a program behind in the image's folders. It is off by default, because a container that writes to its root filesystem then fails.
+
+An API that takes file uploads needs `/tmp`: FastAPI holds an upload of more than 1 MB in a temporary file, and answers 400 if it cannot. Give the path here:
+
+```hcl
+  read_only_root_filesystem = true
+  writable_paths            = ["/tmp"]
+```
+
+Declare it in the image too, so the volume takes the folder's own permissions. AWS gives any other volume to root with mode `0755` ([Bind mounts](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/bind-mounts.html)):
+
+```dockerfile
+VOLUME ["/tmp"]
+```
+
+The deployment pipeline must keep the volumes when it registers a revision. `deploy-application` does from `workflows-v0.8.0`; an earlier one drops them, and the registration fails.
+
 ## Inputs
 
 | Name | Type | Required | Description |
@@ -30,6 +49,8 @@ Its tests, in `tests/`, run with `terraform test` against mocked providers.
 | `health_check_command` | `list(string)` | No | The container health check's command, run in the container; null for none. |
 | `environment` | `map(string)` | No | Settings given to the container, by name. None may be secret. |
 | `secrets` | `map(string)` | No | Settings read from Secrets Manager at start-up, by name: each value is a secret's ARN, optionally with a JSON key (arn:...:key::). |
+| `read_only_root_filesystem` | `bool` | No | Whether the container's root filesystem is read-only, so nothing can change the code it runs. The container can then write only to writable_paths, and ECS Exec does not work. |
+| `writable_paths` | `list(string)` | No | Absolute paths the container may write to, each an empty volume that lasts as long as the task, such as /tmp. The image must declare each as a VOLUME; otherwise the volume belongs to root, and a non-root user cannot write to it. |
 | `execution_role_arn` | `string` | Yes | The role ECS uses to pull the image, write logs and read the secrets. |
 | `task_role_arn` | `string` | Yes | The role the application runs as. |
 | `log_group_name` | `string` | Yes | The CloudWatch log group the container writes to. |

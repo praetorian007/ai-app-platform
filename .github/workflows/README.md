@@ -200,6 +200,8 @@ This workflow applies a Terraform configuration to one environment with the depl
 
 **Caller grants:** `contents: read`, `id-token: write`.
 
+**Seeing the plan before approving it.** A GitHub Environment asks for approval before its job starts, so without `plan-role-arn` whoever approves has not seen the plan that will be applied, only the pull request's, which other changes may have overtaken. With it, a first job outside the environment plans with that read-only role and shows the plan in the run's summary. Once approved, the second job plans again and stops, applying nothing, if its plan reads differently. Re-run all the jobs then, not only the failed one, to review the new plan. The role is usually `terraform-plan`'s, and must also trust the branch the workflow runs on, such as `repository_id:{id}:ref:refs/heads/main`. Terraform hides a sensitive value in both plans, so a change to one alone is not noticed.
+
 | Input | Required | Default | Description |
 |---|---|---|---|
 | `environment` | Yes |  | The environment applied to |
@@ -207,6 +209,7 @@ This workflow applies a Terraform configuration to one environment with the depl
 | `working-directory` | Yes |  | The root Terraform configuration |
 | `aws-region` | Yes |  | The region of the state bucket and the deployment |
 | `role-arn` | Yes |  | The deploy role to assume through OIDC |
+| `plan-role-arn` | No |  | A read-only role, trusted by the calling branch, that plans before the environment's approval; the apply then stops unless its own plan is the same. Empty for no plan beforehand |
 | `state-bucket` | Yes |  | The Terraform state bucket |
 | `state-key` | Yes |  | The environment's state file in the bucket |
 | `tfvars-json` | Yes |  | The environment's Terraform inputs, as JSON; none is secret |
@@ -256,7 +259,7 @@ This workflow deploys a build to one environment (the template's 13-delivery-pip
 | `role-arn` | Yes |  | The deploy role to assume through OIDC |
 | `state-bucket` | Yes |  | The Terraform state bucket |
 | `state-key` | Yes |  | The environment's state file in the bucket |
-| `build-run-id` | No |  | The run that built the release to deploy; empty for this run |
+| `build-run-id` | No |  | The run that built the release to deploy, which must have succeeded, been started by a push or by hand, and be of a commit on the default branch; empty for this run |
 | `app-settings-json` | Yes |  | The application's settings for this environment, as a JSON object of names and values; none is secret |
 | `further-services` | No | `[]` | Further ECS services updated with the API, such as a worker, as a JSON array of objects naming the Terraform outputs that hold each one's service name and task definition family, for example `[{"service-output": "worker_service_name", "task-family-output": "worker_task_family"}]` |
 | `health-path` | No | `/api/health` | The path checked through CloudFront after deploying |
@@ -293,7 +296,7 @@ Both workflows run `terraform output -json` in the application's Terraform root 
 
 **Further services.** An application with a worker or another service gives `further-services`, naming the outputs of its own that hold each service's name and task definition family; only the outputs it names are read. Each family gets a new revision with the application's settings, as the API's does, and the migrations run before any service is updated. Every service is then updated, the API first, before any is waited on, so they change to the release together. The deployment fails, after waiting on them all, unless each service's rollout completes. The deploy role must be allowed to update each service and register each family.
 
-**Task definitions.** Terraform creates the first revision of each family; `deploy-application` registers the next ones. Each new revision starts from the latest, keeps its roles, network mode, CPU, memory and platform, and sets every container's image to the build's. Except for the database initialisation task, each container's environment is the latest revision's, overlaid with `app-settings-json` and `APP_VERSION` set to the SHA of the commit the release was built from, which for a `build-run-id` is that run's commit, not the deploying run's. No setting in `app-settings-json` is secret. Secrets reach a container either through the task definition's `secrets`, from Secrets Manager, which each new revision keeps, or as a Secrets Manager ARN in its settings, which the API reads at run time.
+**Task definitions.** Terraform creates the first revision of each family; `deploy-application` registers the next ones. Each new revision starts from the latest, keeps its roles, network mode, CPU, memory, platform and volumes, and sets every container's image to the build's. Except for the database initialisation task, each container's environment is the latest revision's, overlaid with `app-settings-json` and `APP_VERSION` set to the SHA of the commit the release was built from, which for a `build-run-id` is that run's commit, not the deploying run's. No setting in `app-settings-json` is secret. Secrets reach a container either through the task definition's `secrets`, from Secrets Manager, which each new revision keeps, or as a Secrets Manager ARN in its settings, which the API reads at run time.
 
 ## Changing a workflow
 
