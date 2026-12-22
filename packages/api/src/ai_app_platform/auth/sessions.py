@@ -134,6 +134,17 @@ def delete_session(db: Session, session: AuthSession) -> None:
     db.flush()
 
 
+def delete_sessions_of(db: Session, subject: str, *, provider: str = "internal") -> int:
+    """Delete every session of one person, so that their next request is refused. Returns how many.
+
+    For when someone's access is withdrawn or their permissions change: a session holds the permissions
+    it was given at sign-in until it ends. `subject` is the value `AuthContext.subject` holds. It does
+    not stop them signing in again, which only their account at the identity provider can.
+    """
+    result = db.execute(delete(AuthSession).where(AuthSession.provider == provider, AuthSession.subject == subject))
+    return result.rowcount  # pyright: ignore[reportAttributeAccessIssue, reportUnknownVariableType, reportUnknownMemberType]
+
+
 def delete_ended_sessions(db: Session, settings: PlatformSettings, now: datetime | None = None) -> int:
     """Delete sessions past their maximum lifetime or idle limit. Returns how many."""
     now = now or datetime.now(UTC)

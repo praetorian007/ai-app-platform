@@ -31,6 +31,13 @@ resource "aws_db_parameter_group" "this" {
     value = "1"
   }
 
+  # An error's DETAIL quotes the row that failed ("Failing row contains (...)"), which may hold personal
+  # data, so it is left out of the log. The message and the statement are still logged.
+  parameter {
+    name  = "log_error_verbosity"
+    value = "terse"
+  }
+
   # The application's own parameters, such as shared_preload_libraries for pgAudit. A static parameter
   # takes effect only when the instance restarts, so it is given with the apply method pending-reboot.
   dynamic "parameter" {
@@ -41,6 +48,19 @@ resource "aws_db_parameter_group" "this" {
       apply_method = parameter.value.apply_method
     }
   }
+}
+
+# The log groups the instance writes to. Created here, before the instance, so that they have a
+# retention period: RDS would otherwise create them itself, and CloudWatch would keep them for ever.
+# A customer-managed key is optional (AWS-0017); without one, CloudWatch encrypts them with its own key.
+# The names are those the instance exports, below.
+#trivy:ignore:AWS-0017
+resource "aws_cloudwatch_log_group" "this" {
+  for_each = toset(["postgresql", "upgrade"])
+
+  name              = "/aws/rds/instance/${var.identifier}/${each.value}"
+  retention_in_days = var.log_retention_days
+  kms_key_id        = var.log_kms_key_arn
 }
 
 # IAM database authentication is not used: the application's users sign in with passwords from
@@ -82,4 +102,6 @@ resource "aws_db_instance" "this" {
   enabled_cloudwatch_logs_exports     = ["postgresql", "upgrade"]
   iam_database_authentication_enabled = false
   apply_immediately                   = false
+
+  depends_on = [aws_cloudwatch_log_group.this]
 }

@@ -1,5 +1,5 @@
 variable "name" {
-  description = "The prefix for the stack and function names; the bootstrap's CloudFormation role may only create roles named {name}-rotation-* and the function {name}-rotation."
+  description = "The prefix for the stack and function names; the stack and the function are {name}-rotation, and the function's role {name}-rotation-*."
   type        = string
 }
 
@@ -16,8 +16,9 @@ variable "application_version" {
 }
 
 variable "cloudformation_role_arn" {
-  description = "The role CloudFormation uses to install the function, from the bootstrap. See README.md."
+  description = "The role CloudFormation uses to install the function, when an application's pipeline installs it; null when an operator installs it from the bootstrap. See README.md."
   type        = string
+  default     = null
 }
 
 variable "region" {

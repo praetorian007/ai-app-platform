@@ -1,6 +1,9 @@
 # Applies a Terraform configuration to one environment with the deploy role
 # (the template's 13-delivery-pipeline.md). The plan applied is the one shown in the log, made in the
-# same job. Reusable: it holds nothing of one application, and takes its values as inputs.
+# same job. With a plan role, a job outside the environment first shows the plan in the run's summary,
+# so whoever approves the environment has read it, and nothing is applied if the plan has changed
+# since. Only a digest passes between the jobs: a saved plan holds sensitive values in clear text.
+# Reusable: it holds nothing of one application, and takes its values as inputs.
 name: Terraform apply
 
 on:
@@ -26,6 +29,10 @@ on:
         description: The deploy role to assume through OIDC
         type: string
         required: true
+      plan-role-arn:
+        description: A read-only role, trusted by the calling branch, that plans before the environment's approval; the apply then stops unless its own plan is the same. Empty for no plan beforehand
+        type: string
+        default: ""
       state-bucket:
         description: The Terraform state bucket
         type: string
@@ -46,8 +53,73 @@ on:
 permissions: {}
 
 jobs:
+  plan:
+    name: Plan
+    if: inputs.plan-role-arn != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      digest: ${{ steps.plan.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ inputs.plan-role-arn }}
+          aws-region: ${{ inputs.aws-region }}
+          role-session-name: plan-${{ inputs.environment }}-${{ github.run_id }}
+
+      - name: Plan
+        id: plan
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          TERRAFORM_IMAGE: ${{ inputs.terraform-image }}
+          WORKING_DIRECTORY: ${{ inputs.working-directory }}
+          STATE_BUCKET: ${{ inputs.state-bucket }}
+          STATE_KEY: ${{ inputs.state-key }}
+          AWS_REGION_NAME: ${{ inputs.aws-region }}
+          TFVARS_JSON: ${{ inputs.tfvars-json }}
+        run: |
+          printf '%s' "$TFVARS_JSON" > "$RUNNER_TEMP/environment.tfvars.json"
+          mkdir -p "$RUNNER_TEMP/plugins"
+          terraform() {
+            docker run --rm --user "$(id -u):$(id -g)" --env HOME=/tmp --env TF_IN_AUTOMATION=1 \
+              --env TF_PLUGIN_CACHE_DIR=/plugins --volume "$RUNNER_TEMP/plugins:/plugins" \
+              --env AWS_ACCESS_KEY_ID --env AWS_SECRET_ACCESS_KEY --env AWS_SESSION_TOKEN --env AWS_REGION \
+              --volume "$PWD:/work" --volume "$RUNNER_TEMP:$RUNNER_TEMP" \
+              --workdir "/work/$WORKING_DIRECTORY" "$TERRAFORM_IMAGE" "$@"
+          }
+          terraform init -input=false -lockfile=readonly \
+            -backend-config="bucket=$STATE_BUCKET" -backend-config="key=$STATE_KEY" \
+            -backend-config="region=$AWS_REGION_NAME"
+          # The state lock is not taken, so the role needs only to read.
+          terraform plan -input=false -lock=false -no-color \
+            -var-file="$RUNNER_TEMP/environment.tfvars.json" -out="$RUNNER_TEMP/plan.tfplan"
+          terraform show -no-color "$RUNNER_TEMP/plan.tfplan" > "$RUNNER_TEMP/plan.txt"
+          # GitHub shows no summary above 1 MiB.
+          {
+            echo "### Terraform plan to approve: \`$ENVIRONMENT\`"
+            echo
+            echo '```'
+            head -c 900000 "$RUNNER_TEMP/plan.txt"
+            echo
+            echo '```'
+            if [ "$(wc -c < "$RUNNER_TEMP/plan.txt")" -gt 900000 ]; then
+              echo "**The plan is cut short here.** All of it is in this job's log."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          digest="$(sha256sum < "$RUNNER_TEMP/plan.txt" | cut -d ' ' -f 1)"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
   apply:
     name: Apply
+    needs: plan
+    # Without a plan role the plan job is skipped, which would otherwise skip this one.
+    if: ${{ !cancelled() && (inputs.plan-role-arn == '' || needs.plan.result == 'success') }}
     runs-on: ubuntu-24.04
     environment: ${{ inputs.github-environment }}
     permissions:
@@ -66,6 +138,8 @@ jobs:
 
       - name: Plan and apply
         env:
+          PLAN_ROLE_ARN: ${{ inputs.plan-role-arn }}
+          APPROVED_DIGEST: ${{ needs.plan.outputs.digest }}
           TERRAFORM_IMAGE: ${{ inputs.terraform-image }}
           WORKING_DIRECTORY: ${{ inputs.working-directory }}
           STATE_BUCKET: ${{ inputs.state-bucket }}
@@ -87,4 +161,12 @@ jobs:
             -backend-config="region=$AWS_REGION_NAME"
           terraform plan -input=false -no-color \
             -var-file="$RUNNER_TEMP/environment.tfvars.json" -out="$RUNNER_TEMP/plan.tfplan"
+          if [ -n "$PLAN_ROLE_ARN" ]; then
+            terraform show -no-color "$RUNNER_TEMP/plan.tfplan" > "$RUNNER_TEMP/plan.txt"
+            digest="$(sha256sum < "$RUNNER_TEMP/plan.txt" | cut -d ' ' -f 1)"
+            if [ "$digest" != "$APPROVED_DIGEST" ]; then
+              echo "::error::The plan above is not the one shown before approval, so nothing was applied. Re-run all jobs to review the new plan."
+              exit 1
+            fi
+          fi
           terraform apply -input=false -no-color "$RUNNER_TEMP/plan.tfplan"
