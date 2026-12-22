@@ -2,6 +2,13 @@
 
 Each version's changes to the reusable workflows that an application would notice. A breaking change is a new major version.
 
+## 0.7.0
+
+- `deploy-application` labels a release with the commit it was built from. With `build-run-id`, `APP_VERSION` and the tag of an image copied to another account's repository named the deploying run's commit, so after a promotion or a rollback the health endpoint could name a commit that was not running. It is read from the build's run, so it is right for releases already built.
+- `deploy-application` does not push an image whose digest is already in the environment's repository, where the immutable tag would refuse it.
+- `deploy-application` stops where a task definition cannot be registered, and says why when a one-off task does not start. Before, it carried on and failed later.
+- `build-application` builds the web interface in a job of its own, "Web build", without the `id-token` permission and before any AWS credentials exist. Before, the install and build scripts of its dependencies ran where the deploy role's credentials were set. The run gains a second artifact, `web-build`, kept for a day; `release` is unchanged, as are the inputs, the output and what the caller grants.
+
 ## 0.6.0
 
 - `deploy-application` takes the optional input `further-services`: a JSON array of objects naming the Terraform outputs that hold each further service's name and task definition family, such as a worker's. Each family gets a new revision with the application's settings, and after the migrations every service, the API first, is updated before any is waited on. The deployment fails unless each rollout completes, and names each service that did not. A `further-services` that is not such an array, or names an output the root does not have, fails the deployment before anything is registered. Without it, only the API's service is updated, as before.

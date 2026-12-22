@@ -217,6 +217,8 @@ This workflow applies a Terraform configuration to one environment with the depl
 
 This workflow builds the application once (the template's 13-delivery-pipeline.md): the API image, tagged with the commit SHA and pushed to the first environment's repository, and the web build. Both are kept as one artifact, "release", which every later deployment of this build uses: the web build, and image.txt naming the image by digest.
 
+The web interface is built in a job of its own, before the image, without the `id-token` permission, so the install and build scripts of its dependencies cannot assume the deploy role.
+
 **Caller grants:** `contents: read`, `id-token: write`, `packages: read`.
 
 | Input | Required | Default | Description |
@@ -291,7 +293,7 @@ Both workflows run `terraform output -json` in the application's Terraform root 
 
 **Further services.** An application with a worker or another service gives `further-services`, naming the outputs of its own that hold each service's name and task definition family; only the outputs it names are read. Each family gets a new revision with the application's settings, as the API's does, and the migrations run before any service is updated. Every service is then updated, the API first, before any is waited on, so they change to the release together. The deployment fails, after waiting on them all, unless each service's rollout completes. The deploy role must be allowed to update each service and register each family.
 
-**Task definitions.** Terraform creates the first revision of each family; `deploy-application` registers the next ones. Each new revision starts from the latest, keeps its roles, network mode, CPU, memory and platform, and sets every container's image to the build's. Except for the database initialisation task, each container's environment is the latest revision's, overlaid with `app-settings-json` and `APP_VERSION` set to the commit SHA. No setting in `app-settings-json` is secret. Secrets reach a container either through the task definition's `secrets`, from Secrets Manager, which each new revision keeps, or as a Secrets Manager ARN in its settings, which the API reads at run time.
+**Task definitions.** Terraform creates the first revision of each family; `deploy-application` registers the next ones. Each new revision starts from the latest, keeps its roles, network mode, CPU, memory and platform, and sets every container's image to the build's. Except for the database initialisation task, each container's environment is the latest revision's, overlaid with `app-settings-json` and `APP_VERSION` set to the SHA of the commit the release was built from, which for a `build-run-id` is that run's commit, not the deploying run's. No setting in `app-settings-json` is secret. Secrets reach a container either through the task definition's `secrets`, from Secrets Manager, which each new revision keeps, or as a Secrets Manager ARN in its settings, which the API reads at run time.
 
 ## Changing a workflow
 

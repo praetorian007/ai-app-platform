@@ -78,9 +78,13 @@ def _set_cookie(response: JSONResponse | RedirectResponse, name: str, value: str
     response.set_cookie(name, value, max_age=max_age, path="/", secure=True, httponly=True, samesite="lax")
 
 
-def _current_session(request: Request, db: DbSession) -> AuthSession:
+def _live_session(request: Request, db: DbSession) -> AuthSession | None:
     cookie = request.cookies.get(SESSION_COOKIE)
-    session = find_active_session(db, cookie, platform_settings()) if cookie else None
+    return find_active_session(db, cookie, platform_settings()) if cookie else None
+
+
+def _current_session(request: Request, db: DbSession) -> AuthSession:
+    session = _live_session(request, db)
     if session is None:
         raise AuthenticationError("no live session", reason=RefusalReason.NO_CREDENTIALS)
     return session
@@ -212,14 +216,21 @@ def session(request: Request, db: DbSession) -> SessionResponse:
 
 @router.post("/logout", response_model=LogoutResponse)
 def logout(request: Request, db: DbSession) -> JSONResponse:
-    """End the session, clear the cookie and return the provider's sign-out address."""
+    """End the session, clear the cookie and return the provider's sign-out address.
+
+    A person whose session has already ended still gets the address, so that they are signed out at the
+    provider rather than sent to sign in. There is then nothing for a forged request to end.
+    """
     settings = platform_settings()
-    current = _current_session(request, db)
-    request.state.auth_context = current.context()
-    check_csrf(request, current, str(settings.app_public_url))
-    provider = get_providers().named(current.provider)
-    delete_session(db, current)
+    current = _live_session(request, db)
+    if current is not None:
+        request.state.auth_context = current.context()
+        check_csrf(request, current, str(settings.app_public_url))
+        delete_session(db, current)
+    provider = get_providers().named(current.provider if current is not None else "internal")
     logout_url = sign_out_address(provider, str(settings.app_public_url)) if provider else None
     response = JSONResponse(LogoutResponse(logout_url=logout_url).model_dump())
-    response.delete_cookie(SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
+    # A request from another site arrives without the cookie (SameSite=Lax), so it must not clear it.
+    if SESSION_COOKIE in request.cookies:
+        response.delete_cookie(SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
     return response

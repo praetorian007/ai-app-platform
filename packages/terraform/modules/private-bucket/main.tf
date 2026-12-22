@@ -52,18 +52,45 @@ resource "aws_s3_bucket_ownership_controls" "this" {
 resource "aws_s3_bucket_lifecycle_configuration" "this" {
   bucket = aws_s3_bucket.this.id
 
+  # The parts of an upload that never finished are stored, and charged for, but not listed as objects.
   rule {
-    id     = "expire-objects"
-    status = var.expire_after_days == null ? "Disabled" : "Enabled"
+    id     = "abort-incomplete-uploads"
+    status = "Enabled"
 
     filter {}
 
-    expiration {
-      days = coalesce(var.expire_after_days, 365)
-    }
-
     abort_incomplete_multipart_upload {
       days_after_initiation = 7
+    }
+  }
+
+  dynamic "rule" {
+    for_each = var.expire_after_days == null ? [] : [var.expire_after_days]
+
+    content {
+      id     = "expire-objects"
+      status = "Enabled"
+
+      filter {}
+
+      expiration {
+        days = rule.value
+      }
+    }
+  }
+
+  dynamic "rule" {
+    for_each = var.expire_earlier_versions_after_days == null ? [] : [var.expire_earlier_versions_after_days]
+
+    content {
+      id     = "expire-earlier-versions"
+      status = "Enabled"
+
+      filter {}
+
+      noncurrent_version_expiration {
+        noncurrent_days = rule.value
+      }
     }
   }
 }

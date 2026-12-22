@@ -2,6 +2,12 @@
 
 Each version's changes that an application would notice. A breaking change is a new major version.
 
+## 0.4.0
+
+- `cdn-distribution`: the API's behaviour uses AWS's managed `CachingDisabled` cache policy instead of the module's own, so CloudFront neither caches an API response nor answers simultaneous requests with one response. `Authorization` now reaches the API through the origin request policy alone. A plan shows the distribution updated in place and the `{name}-api` cache policy destroyed. The identity that plans and applies needs `cloudfront:ListCachePolicies` and `cloudfront:GetCachePolicy`.
+- `private-bucket`: the parts of an upload that never finished are deleted after 7 days in every bucket. Before, the rule was turned off in a bucket without `expire_after_days`. A plan shows the lifecycle configuration updated in place.
+- `private-bucket`: the new input `expire_earlier_versions_after_days` deletes earlier versions for good, in a bucket with versioning. Without it they are kept, as before.
+
 ## 0.3.1
 
 - `service-alarms`: whether the service is behind a load balancer, and so has the server-error and response-time alarms, is decided by `response_time_seconds`, a value known when the plan is made. In 0.3.0 it was decided by `load_balancer_arn_suffix`, which is not known until the load balancer exists, so a root that created the load balancer and the alarms in the same plan could not plan ("Invalid count argument"): every new environment, and every `terraform test` with a mocked provider (#98). Inputs and alarm addresses are unchanged, so a plan from 0.3.0 changes nothing. `response_time_seconds` is given as a value, never one taken from a resource.

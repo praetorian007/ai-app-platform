@@ -58,35 +58,15 @@ resource "aws_cloudfront_cache_policy" "pages" {
   }
 }
 
-# The API is not cached. CloudFront forwards Authorization only through a cache policy, so it is in
-# this policy's key, with a maximum lifetime of one second; the API's responses also say no-cache.
-resource "aws_cloudfront_cache_policy" "api" {
-  name        = "${var.name}-api"
-  min_ttl     = 0
-  default_ttl = 0
-  max_ttl     = 1
-
-  parameters_in_cache_key_and_forwarded_to_origin {
-    enable_accept_encoding_brotli = false
-    enable_accept_encoding_gzip   = false
-
-    cookies_config {
-      cookie_behavior = "none"
-    }
-    headers_config {
-      header_behavior = "whitelist"
-      headers {
-        items = ["Authorization"]
-      }
-    }
-    query_strings_config {
-      query_string_behavior = "none"
-    }
-  }
+# The API is not cached, and no response is shared: AWS's managed policy also stops CloudFront answering
+# simultaneous requests for one address with a single response, which a policy of our own with a short
+# lifetime does not. Authorization reaches the API through the origin request policy below.
+data "aws_cloudfront_cache_policy" "caching_disabled" {
+  name = "Managed-CachingDisabled"
 }
 
 # Every viewer header but Host (so the load balancer sees the name its certificate is for), with the
-# cookies and the query string: the API needs Cookie, Origin, X-CSRF-Token, X-Correlation-ID and the
+# cookies and the query string: the API needs Authorization, Cookie, Origin, X-CSRF-Token, X-Correlation-ID and the
 # content headers of a request with a body.
 data "aws_cloudfront_origin_request_policy" "all_viewer_except_host" {
   name = "Managed-AllViewerExceptHostHeader"
@@ -173,7 +153,7 @@ resource "aws_cloudfront_distribution" "this" { # nosemgrep: terraform.aws.secur
     allowed_methods            = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
     cached_methods             = ["GET", "HEAD"]
     compress                   = false
-    cache_policy_id            = aws_cloudfront_cache_policy.api.id
+    cache_policy_id            = data.aws_cloudfront_cache_policy.caching_disabled.id
     origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id
     response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
   }

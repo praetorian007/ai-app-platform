@@ -406,6 +406,24 @@ class TestSessions:
         assert "__Host-session=" in response.headers["set-cookie"]
         assert client.get("/api/auth/session", headers=headers).status_code == 401
 
+    def test_logout_after_the_session_ended_still_signs_out_at_the_provider(
+        self, client: TestClient, signed_in: Any
+    ) -> None:
+        headers = signed_in(["record.read"])
+        client.post("/api/auth/logout", headers=headers)
+
+        response = client.post("/api/auth/logout", headers=headers)
+
+        assert response.status_code == 200
+        assert response.json()["logout_url"].startswith(f"{ISSUER}/logout?")
+        assert "__Host-session=" in response.headers["set-cookie"]
+
+    def test_logout_without_the_cookie_clears_nothing(self, client: TestClient) -> None:
+        # As a forged request from another site arrives: the browser leaves out the SameSite=Lax cookie.
+        response = client.post("/api/auth/logout", headers={"Origin": "https://evil.example"})
+        assert response.status_code == 200
+        assert "set-cookie" not in response.headers
+
     def test_logout_needs_the_csrf_token(self, client: TestClient, signed_in: Any) -> None:
         headers = signed_in(["record.read"])
         response = client.post("/api/auth/logout", headers={**headers, "X-CSRF-Token": "wrong"})

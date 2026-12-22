@@ -111,18 +111,36 @@ jobs:
             -backend-config="region=$AWS_REGION_NAME" > /dev/null
           terraform output -json > "$RUNNER_TEMP/outputs.json"
 
+      # The release's own commit, not this run's: a promotion or a rollback deploys an earlier run's build.
+      - name: Find the commit the release was built from
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN_ID: ${{ inputs.build-run-id }}
+        run: |
+          commit="$GITHUB_SHA"
+          if [ -n "$BUILD_RUN_ID" ]; then
+            commit="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN_ID" --jq .head_sha)"
+          fi
+          if ! [[ "$commit" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::The commit of run $BUILD_RUN_ID could not be read"
+            exit 1
+          fi
+          echo "RELEASE_COMMIT=$commit" >> "$GITHUB_ENV"
+
       - name: Put the image in the environment's repository
         run: |
           source_image="$(cat "$RUNNER_TEMP/release/image.txt")"
           repository="$(jq -r '.ecr_repository_url.value' "$RUNNER_TEMP/outputs.json")"
           digest="${source_image#*@}"
-          if [ "${source_image%@*}" != "$repository" ]; then
-            # Another account's build: copied unchanged, so the digest shows it is the same build.
+          # Another account's build is copied unchanged, so the digest shows it is the same build. Tags are
+          # immutable, so one already copied, by an earlier deployment of the same build, is not pushed again.
+          if [ "${source_image%@*}" != "$repository" ] \
+            && ! aws ecr describe-images --repository-name "${repository#*/}" --image-ids "imageDigest=$digest" > /dev/null 2>&1; then
             aws ecr get-login-password | docker login --username AWS --password-stdin "${source_image%%/*}"
             aws ecr get-login-password | docker login --username AWS --password-stdin "${repository%%/*}"
             docker pull "$source_image"
-            docker tag "$source_image" "$repository:${GITHUB_SHA}"
-            docker push "$repository:${GITHUB_SHA}"
+            docker tag "$source_image" "$repository:$RELEASE_COMMIT"
+            docker push "$repository:$RELEASE_COMMIT"
           fi
           echo "IMAGE=$repository@$digest" >> "$GITHUB_ENV"
 
@@ -149,7 +167,7 @@ jobs:
             fi
             echo "$service $family" >> "$RUNNER_TEMP/further-services.txt"
           done < <(jq -r '.[] | [."service-output", ."task-family-output"] | @tsv' <<< "$FURTHER_SERVICES")
-          settings="$(jq -c --arg version "$GITHUB_SHA" '. + {APP_VERSION: $version}' <<< "$APP_SETTINGS_JSON")"
+          settings="$(jq -c --arg version "$RELEASE_COMMIT" '. + {APP_VERSION: $version}' <<< "$APP_SETTINGS_JSON")"
           # Each revision starts from the latest one, keeps its settings from the infrastructure, takes
           # the build's image and, except for the database initialisation, the application's settings.
           register() {
@@ -166,10 +184,14 @@ jobs:
             aws ecs register-task-definition --cli-input-json "file://$RUNNER_TEMP/$family.json" \
               --query taskDefinition.taskDefinitionArn --output text
           }
+          # Each is assigned on its own: the step stops if a registration fails, which it would not do for
+          # one inside an echo.
           api_task="$(register "$(jq -r '.api_task_family.value' "$outputs")" true)"
+          migration_task="$(register "$(jq -r '.migration_task_family.value' "$outputs")" true)"
+          init_task="$(register "$(jq -r '.database_init_task_family.value' "$outputs")" false)"
           {
-            echo "MIGRATION_TASK=$(register "$(jq -r '.migration_task_family.value' "$outputs")" true)"
-            echo "INIT_TASK=$(register "$(jq -r '.database_init_task_family.value' "$outputs")" false)"
+            echo "MIGRATION_TASK=$migration_task"
+            echo "INIT_TASK=$init_task"
           } >> "$GITHUB_ENV"
           for family in $(jq -r '.job_task_families.value[]' "$outputs"); do
             register "$family" true > /dev/null
@@ -177,7 +199,8 @@ jobs:
           # The services to update after the migrations, each with its new revision: the API first.
           echo "$(jq -r '.api_service_name.value' "$outputs") $api_task" > "$RUNNER_TEMP/services.txt"
           while read -r service family; do
-            echo "$service $(register "$family" true < /dev/null)" >> "$RUNNER_TEMP/services.txt"
+            task="$(register "$family" true < /dev/null)"
+            echo "$service $task" >> "$RUNNER_TEMP/services.txt"
           done < "$RUNNER_TEMP/further-services.txt"
 
       - name: Initialise the database users and migrate
@@ -187,9 +210,15 @@ jobs:
           network="awsvpcConfiguration={subnets=[$(jq -r '.task_subnet_ids.value | join(",")' "$outputs")],securityGroups=[$(jq -r '.task_security_group_id.value' "$outputs")],assignPublicIp=DISABLED}"
           # Runs a one-off task to the end, and fails unless it exits with 0.
           run_task() {
-            local task
-            task="$(aws ecs run-task --cluster "$cluster" --task-definition "$1" --launch-type FARGATE \
-              --network-configuration "$network" --query 'tasks[0].taskArn' --output text)"
+            local started task code
+            started="$(aws ecs run-task --cluster "$cluster" --task-definition "$1" --launch-type FARGATE \
+              --network-configuration "$network" --output json)"
+            # A task that cannot be placed is reported in the answer, not as a failed command.
+            task="$(jq -r '.tasks[0].taskArn // empty' <<< "$started")"
+            if [ -z "$task" ]; then
+              echo "::error::$1 did not start: $(jq -r '[.failures[]?.reason] | join(", ")' <<< "$started")"
+              exit 1
+            fi
             aws ecs wait tasks-stopped --cluster "$cluster" --tasks "$task"
             code="$(aws ecs describe-tasks --cluster "$cluster" --tasks "$task" --query 'tasks[0].containers[0].exitCode' --output text)"
             if [ "$code" != "0" ]; then

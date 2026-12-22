@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { captureNavigation, fakeFetch, jsonResponse } from "./test/fake-api";
 
-import { ApiError, apiRequest, setCsrfToken } from "./api-client";
+import { ApiError, apiRequest, platformFetch, setCsrfToken } from "./api-client";
 
 describe("apiRequest", () => {
   beforeEach(() => {
@@ -43,6 +43,14 @@ describe("apiRequest", () => {
       "csrf-token",
       "csrf-token",
     ]);
+  });
+
+  it("never sends the CSRF token to another address", async () => {
+    const requests = fakeFetch(() => jsonResponse({}));
+
+    await platformFetch("https://other.example/items", { method: "POST" });
+
+    expect(requests[0]?.headers.get("X-CSRF-Token")).toBeNull();
   });
 
   it("returns the parsed body, and nothing for 204", async () => {

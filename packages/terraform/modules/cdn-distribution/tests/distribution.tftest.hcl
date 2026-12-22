@@ -1,5 +1,9 @@
 # Planned with a mocked provider: no credentials and nothing created.
 mock_provider "aws" {
+  mock_data "aws_cloudfront_cache_policy" {
+    defaults = { id = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad" }
+  }
+
   mock_data "aws_cloudfront_origin_request_policy" {
     defaults = { id = "b689b0a8-53d0-40ab-baf2-68738e2966ac" }
   }
@@ -27,8 +31,19 @@ run "api_uncached_and_https_only" {
   }
 
   assert {
-    condition     = aws_cloudfront_cache_policy.api.max_ttl <= 1 && aws_cloudfront_cache_policy.api.default_ttl == 0
-    error_message = "API responses must not be cached."
+    condition = (
+      data.aws_cloudfront_cache_policy.caching_disabled.name == "Managed-CachingDisabled" &&
+      one([for behaviour in aws_cloudfront_distribution.this.ordered_cache_behavior : behaviour.cache_policy_id if behaviour.path_pattern == "/api/*"]) == data.aws_cloudfront_cache_policy.caching_disabled.id
+    )
+    error_message = "API responses must be neither cached nor shared between requests."
+  }
+
+  assert {
+    condition = (
+      data.aws_cloudfront_origin_request_policy.all_viewer_except_host.name == "Managed-AllViewerExceptHostHeader" &&
+      one([for behaviour in aws_cloudfront_distribution.this.ordered_cache_behavior : behaviour.origin_request_policy_id if behaviour.path_pattern == "/api/*"]) == data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id
+    )
+    error_message = "The API must receive the viewer's headers, cookies and query string."
   }
 
   assert {
