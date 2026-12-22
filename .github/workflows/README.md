@@ -217,6 +217,8 @@ This workflow applies a Terraform configuration to one environment with the depl
 
 This workflow builds the application once (the template's 13-delivery-pipeline.md): the API image, tagged with the commit SHA and pushed to the first environment's repository, and the web build. Both are kept as one artifact, "release", which every later deployment of this build uses: the web build, and image.txt naming the image by digest.
 
+The web interface is built in a job of its own, before the image, without the `id-token` permission, so the install and build scripts of its dependencies cannot assume the deploy role.
+
 **Caller grants:** `contents: read`, `id-token: write`, `packages: read`.
 
 | Input | Required | Default | Description |

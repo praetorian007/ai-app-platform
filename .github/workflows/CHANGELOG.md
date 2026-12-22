@@ -7,6 +7,7 @@ Each version's changes to the reusable workflows that an application would notic
 - `deploy-application` labels a release with the commit it was built from. With `build-run-id`, `APP_VERSION` and the tag of an image copied to another account's repository named the deploying run's commit, so after a promotion or a rollback the health endpoint could name a commit that was not running. It is read from the build's run, so it is right for releases already built.
 - `deploy-application` does not push an image whose digest is already in the environment's repository, where the immutable tag would refuse it.
 - `deploy-application` stops where a task definition cannot be registered, and says why when a one-off task does not start. Before, it carried on and failed later.
+- `build-application` builds the web interface in a job of its own, "Web build", without the `id-token` permission and before any AWS credentials exist. Before, the install and build scripts of its dependencies ran where the deploy role's credentials were set. The run gains a second artifact, `web-build`, kept for a day; `release` is unchanged, as are the inputs, the output and what the caller grants.
 
 ## 0.6.0
 
