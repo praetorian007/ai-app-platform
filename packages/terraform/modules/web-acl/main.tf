@@ -65,9 +65,16 @@ resource "aws_wafv2_web_acl" "this" {
               uri_path {}
             }
 
+            # AWS WAF sees the path as the client wrote it, and the API decodes it, so "/%61pi/" is
+            # "/api/" to the API. The path is decoded, then normalised, before it is compared.
             text_transformation {
               priority = 0
-              type     = "NONE"
+              type     = "URL_DECODE"
+            }
+
+            text_transformation {
+              priority = 1
+              type     = "NORMALIZE_PATH"
             }
           }
         }
