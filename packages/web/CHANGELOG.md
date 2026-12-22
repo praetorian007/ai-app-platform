@@ -2,7 +2,7 @@
 
 Each version's changes that an application would notice. A breaking change is a new major version.
 
-## Unreleased
+## 0.4.1
 
 - `platformFetch` sends the CSRF token only to the application's own address. Before, a state-changing request to another address carried it too.
 

@@ -2,7 +2,7 @@
 
 Each version's changes that an application would notice. A breaking change is a new major version.
 
-## Unreleased
+## 0.17.0
 
 - `CorrelationMiddleware` adds `Cache-Control: no-store` to a response that has no `Cache-Control`, including the sign-in endpoints' and error responses. A route that may be cached sets its own header, as before, and keeps it; one that relied on a browser revalidating a response with an `ETag` and no `Cache-Control` now needs `private, no-cache`.
 - A bearer token that is an ID token (it carries `nonce`, `at_hash` or `c_hash`) is refused with 401, as is an app-only token that names no client in `azp` or `appid`. Entra ID's access tokens always name one. Before, a person's ID token that carried `roles` was accepted as an app-only token. **A test that signs an app-only token with `azp=None` and no `appid` now gets 401.**

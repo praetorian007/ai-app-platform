@@ -1,6 +1,6 @@
 {
   "name": "@supermanchris4/ai-app-platform-web",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "The web shell's platform code for applications built from the AI application template",
   "license": "Apache-2.0",
   "repository": {
