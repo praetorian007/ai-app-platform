@@ -2,6 +2,10 @@
 
 Each version's changes that an application would notice. A breaking change is a new major version.
 
+## Unreleased
+
+- `platformFetch` sends the CSRF token only to the application's own address. Before, a state-changing request to another address carried it too.
+
 ## 0.4.0
 
 - `everyPage` is new: every entry of a paged list (the template's 21-api.md, Pagination), read a page at a time by following `next_cursor`, for a page that offers the whole list, such as a list a person chooses from by typing. A list that has not ended within 1,000 pages, or the number given, fails with an error rather than reading forever. `PAGE_LIMIT` is 200, the most entries one page gives.

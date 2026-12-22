@@ -29,7 +29,7 @@ export class ApiError extends Error {
 
 /**
  * `fetch` for API calls. Adds the correlation ID to every request and the CSRF token to
- * state-changing ones, sends the browser's session cookie, and on a 401 sends the person to sign in
+ * state-changing ones on the application's own address, sends the browser's session cookie, and on a 401 sends the person to sign in
  * again. Returns the response, including error responses; `apiRequest` turns those into `ApiError`.
  *
  * The API lets callers cache some lists for minutes (specs/21-api.md#17-caching), but a page
@@ -45,7 +45,8 @@ export async function platformFetch(
   if (!request.headers.has("X-Correlation-ID")) {
     request.headers.set("X-Correlation-ID", crypto.randomUUID());
   }
-  if (!SAFE_METHODS.has(request.method) && csrfToken !== null) {
+  const sameOrigin = new URL(request.url).origin === window.location.origin;
+  if (sameOrigin && !SAFE_METHODS.has(request.method) && csrfToken !== null) {
     request.headers.set("X-CSRF-Token", csrfToken);
   }
   const response = await fetch(request);

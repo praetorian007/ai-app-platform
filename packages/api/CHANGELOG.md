@@ -10,6 +10,7 @@ Each version's changes that an application would notice. A breaking change is a 
 - A failed fetch of the signing keys no longer answers 500: the keys held are kept, the failure is logged as a warning, and the next try is at least a minute later. Checking a token whose key is held no longer waits for a fetch another request is making.
 - A sign-in cookie whose values are of the wrong type is treated as unreadable, so the sign-in starts again. Before, some answered 500.
 - `GET /api/health` logs a warning naming the kind of error when it cannot reach the database, which it reported only in its 503 response before.
+- `POST /api/auth/logout` with no live session answers 200 with the internal provider's sign-out address, and clears the session cookie if one was sent, instead of 401. A person whose session had ended was sent to sign in, and could be signed straight back in, when they chose to sign out. With a live session it is unchanged, including the cross-site request forgery check.
 
 ## 0.16.0
 
