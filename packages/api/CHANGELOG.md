@@ -6,6 +6,8 @@ Each version's changes that an application would notice. A breaking change is a 
 
 - `CorrelationMiddleware` adds `Cache-Control: no-store` to a response that has no `Cache-Control`, including the sign-in endpoints' and error responses. A route that may be cached sets its own header, as before, and keeps it; one that relied on a browser revalidating a response with an `ETag` and no `Cache-Control` now needs `private, no-cache`.
 - A bearer token that is an ID token (it carries `nonce`, `at_hash` or `c_hash`) is refused with 401, as is an app-only token that names no client in `azp` or `appid`. Entra ID's access tokens always name one. Before, a person's ID token that carried `roles` was accepted as an app-only token. **A test that signs an app-only token with `azp=None` and no `appid` now gets 401.**
+- A provider's signing keys are fetched again once they are an hour old, so a key the provider withdraws stops being trusted without a restart. Before, they were fetched again only for an unknown key ID.
+- A failed fetch of the signing keys no longer answers 500: the keys held are kept, the failure is logged as a warning, and the next try is at least a minute later. Checking a token whose key is held no longer waits for a fetch another request is making.
 
 ## 0.16.0
 

@@ -1,10 +1,14 @@
 """OpenID Connect providers, read from their discovery documents at start-up.
 
 Each provider's issuer, endpoints and signing keys are cached. Keys are fetched again when a token
-names an unknown key ID, at most once a minute. The API refuses to start if a discovery document
-cannot be read.
+names an unknown key ID, and once they are an hour old, so a key the provider withdraws stops being
+trusted. A fetch is tried at most once a minute, whether or not it succeeds; while the provider's keys
+cannot be read, the ones already held are kept. Checking a token whose key is held never waits for a
+fetch another request is making. The API refuses to start if a discovery document or the keys cannot
+be read.
 """
 
+import logging
 import threading
 import time
 from collections.abc import Callable
@@ -12,11 +16,14 @@ from dataclasses import dataclass
 from typing import Any
 
 import httpx
-from jwt import PyJWK, PyJWKSet
+from jwt import PyJWK, PyJWKSet, PyJWTError
 
 from ai_app_platform.settings import PlatformSettings
 
+logger = logging.getLogger(__name__)
+
 KEY_REFRESH_INTERVAL_SECONDS = 60
+KEY_MAX_AGE_SECONDS = 3600
 
 
 @dataclass(frozen=True)
@@ -60,24 +67,43 @@ class Provider:
         self._clock = clock
         self._lock = threading.Lock()
         self._keys: dict[str, PyJWK] = {}
-        self._fetched_at: float | None = None
-        self._refresh_keys()
+        self._fetched_at = self._tried_at = clock()
+        self._fetch()
 
     def signing_key(self, kid: str) -> PyJWK:
-        with self._lock:
-            key = self._keys.get(kid)
-            if key is None and self._may_refresh():
-                self._refresh_keys()
-                key = self._keys.get(kid)
+        if kid not in self._keys:
+            # Requests naming an unknown key wait for one fetch between them, then look again.
+            with self._lock:
+                if kid not in self._keys and self._may_refresh():
+                    self._refresh_keys()
+        elif self._clock() - self._fetched_at >= KEY_MAX_AGE_SECONDS and self._lock.acquire(blocking=False):
+            # One request fetches the keys again; the others carry on with the keys held.
+            try:
+                if self._may_refresh():
+                    self._refresh_keys()
+            finally:
+                self._lock.release()
+        key = self._keys.get(kid)
         if key is None:
             raise UnknownSigningKeyError(kid)
         return key
 
     def _may_refresh(self) -> bool:
-        return self._fetched_at is None or self._clock() - self._fetched_at >= KEY_REFRESH_INTERVAL_SECONDS
+        return self._clock() - self._tried_at >= KEY_REFRESH_INTERVAL_SECONDS
 
     def _refresh_keys(self) -> None:
+        """Fetch the keys again, keeping the ones held if that fails."""
+        self._tried_at = self._clock()
+        try:
+            self._fetch()
+        except (httpx.HTTPError, PyJWTError, ValueError) as error:
+            logger.warning(
+                "Signing keys could not be refreshed", extra={"provider": self.name, "reason": type(error).__name__}
+            )
+
+    def _fetch(self) -> None:
         key_set = PyJWKSet.from_dict(self._fetch_keys())
+        # Replaced whole, never changed in place, so it can be read without the lock.
         self._keys = {key.key_id: key for key in key_set.keys if key.key_id}
         self._fetched_at = self._clock()
 
