@@ -1,6 +1,10 @@
 # RDS for PostgreSQL (the template's 12-aws-deployment.md#database): private, encrypted at rest, TLS
 # required, and with a master password RDS creates, keeps in Secrets Manager and rotates itself,
 # so no password passes through Terraform or its state.
+locals {
+  exported_logs = ["postgresql", "upgrade"]
+}
+
 resource "aws_db_subnet_group" "this" {
   name       = var.identifier
   subnet_ids = var.subnet_ids
@@ -31,6 +35,13 @@ resource "aws_db_parameter_group" "this" {
     value = "1"
   }
 
+  # An error's DETAIL quotes the row that failed ("Failing row contains (...)"), which may hold personal
+  # data, so it is left out of the log. The message, its SQLSTATE and the statement are still logged.
+  parameter {
+    name  = "log_error_verbosity"
+    value = "terse"
+  }
+
   # The application's own parameters, such as shared_preload_libraries for pgAudit. A static parameter
   # takes effect only when the instance restarts, so it is given with the apply method pending-reboot.
   dynamic "parameter" {
@@ -41,6 +52,17 @@ resource "aws_db_parameter_group" "this" {
       apply_method = parameter.value.apply_method
     }
   }
+}
+
+# The log groups the instance writes to. Created here, before the instance, so that they have a
+# retention period: RDS would otherwise create them itself, and CloudWatch would keep them for ever.
+# CloudWatch encrypts them with its own key (AWS-0017).
+#trivy:ignore:AWS-0017
+resource "aws_cloudwatch_log_group" "this" {
+  for_each = toset(local.exported_logs)
+
+  name              = "/aws/rds/instance/${var.identifier}/${each.value}"
+  retention_in_days = var.log_retention_days
 }
 
 # IAM database authentication is not used: the application's users sign in with passwords from
@@ -79,7 +101,9 @@ resource "aws_db_instance" "this" {
   auto_minor_version_upgrade          = true
   performance_insights_enabled        = true
   performance_insights_kms_key_id     = var.kms_key_arn
-  enabled_cloudwatch_logs_exports     = ["postgresql", "upgrade"]
+  enabled_cloudwatch_logs_exports     = local.exported_logs
   iam_database_authentication_enabled = false
   apply_immediately                   = false
+
+  depends_on = [aws_cloudwatch_log_group.this]
 }
