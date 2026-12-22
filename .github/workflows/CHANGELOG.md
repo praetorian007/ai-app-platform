@@ -2,7 +2,7 @@
 
 Each version's changes to the reusable workflows that an application would notice. A breaking change is a new major version.
 
-## Unreleased
+## 0.8.0
 
 - `deploy-application` checks the run named in `build-run-id` before it downloads the build, and before it has any AWS credentials. The run must have succeeded, have been started by a push or by hand, and be of a commit on the default branch. Before, the `release` artifact of any run in the repository was deployed, including a pull request's. **A build whose run failed later, such as at the deployment to `dev`, is refused** until its failed jobs are rerun and pass. What the caller grants is unchanged.
 - `deploy-application` stops unless the release's `image.txt` names an image in ECR by its digest. Before, it logged in to whichever registry the file named.

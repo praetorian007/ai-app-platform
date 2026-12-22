@@ -33,7 +33,7 @@ Declare it in the image too, so the volume takes the folder's own permissions. A
 VOLUME ["/tmp"]
 ```
 
-The deployment pipeline must keep the volumes when it registers a revision. `deploy-application` does from the first release after `workflows-v0.7.0`; an earlier one drops them, and the registration fails.
+The deployment pipeline must keep the volumes when it registers a revision. `deploy-application` does from `workflows-v0.8.0`; an earlier one drops them, and the registration fails.
 
 ## Inputs
 

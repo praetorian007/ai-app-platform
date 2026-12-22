@@ -36,7 +36,7 @@ resource "aws_db_parameter_group" "this" {
   }
 
   # An error's DETAIL quotes the row that failed ("Failing row contains (...)"), which may hold personal
-  # data, so it is left out of the log. The message, its SQLSTATE and the statement are still logged.
+  # data, so it is left out of the log. The message and the statement are still logged.
   parameter {
     name  = "log_error_verbosity"
     value = "terse"

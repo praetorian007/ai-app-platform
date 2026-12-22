@@ -16,7 +16,7 @@ parameters = [
 
 The PostgreSQL and upgrade logs go to CloudWatch, in log groups the module creates and keeps for `log_retention_days`.
 
-PostgreSQL's `DETAIL` line quotes the row a failed statement was writing, which may hold personal data, so `log_error_verbosity` is `terse`: the log holds the message, its SQLSTATE and the statement, but no `DETAIL`, `HINT`, `QUERY` or `CONTEXT`. The statement is logged as the client sent it. Values passed as parameters are not in it, but a value written into the SQL is, so a password is never written into a `CREATE ROLE` or `ALTER ROLE` statement in clear: send its SCRAM verifier, which `libpq` makes (`pgconn.encrypt_password` in psycopg).
+PostgreSQL's `DETAIL` line quotes the row a failed statement was writing, which may hold personal data, so `log_error_verbosity` is `terse`: the log holds the message and the statement, but no `DETAIL`, `HINT`, `QUERY` or `CONTEXT`. The statement is logged as the client sent it. Values passed as parameters are not in it, but a value written into the SQL is, so a password is never written into a `CREATE ROLE` or `ALTER ROLE` statement in clear: send its SCRAM verifier, which `libpq` makes (`pgconn.encrypt_password` in psycopg).
 
 An instance that already exists has log groups RDS created, and creating them again fails. Import them in the root, in the change that upgrades to this version:
 
