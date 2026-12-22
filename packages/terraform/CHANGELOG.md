@@ -2,6 +2,12 @@
 
 Each version's changes that an application would notice. A breaking change is a new major version.
 
+## Unreleased
+
+- `permissions-boundary`: a role under the boundary may delete or update a role, remove its policies, or change who can assume it, only when that role carries the boundary, as was already so for creating one or adding a policy. Before, a deploy role could rewrite the trust policy of a role without the boundary, such as the bootstrap's CloudFormation role. A plan shows the policy updated in place, applied by the bootstrap.
+- **Breaking:** `permissions-boundary`: `protected_role_names` is required and cannot be empty. Without it a deploy role could rewrite its own trust policy. Name every role the bootstrap creates.
+- `rotation-function`: `cloudformation_role_arn` is optional, so that an operator can install the function from the account bootstrap with their own credentials. The README describes what a pipeline that passes the CloudFormation role could do with it, and recommends the bootstrap. With the input set, nothing changes.
+
 ## 0.4.0
 
 - `cdn-distribution`: the API's behaviour uses AWS's managed `CachingDisabled` cache policy instead of the module's own, so CloudFront neither caches an API response nor answers simultaneous requests with one response. `Authorization` now reaches the API through the origin request policy alone. A plan shows the distribution updated in place and the `{name}-api` cache policy destroyed. The identity that plans and applies needs `cloudfront:ListCachePolicies` and `cloudfront:GetCachePolicy`.

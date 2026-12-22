@@ -47,7 +47,7 @@ To upgrade, read the [changelog](CHANGELOG.md) from the current version to the n
 | [`private-bucket`](modules/private-bucket/README.md) | A private S3 bucket: encrypted, public access blocked, owner-enforced, reachable only over TLS, with an optional expiry for its objects |
 | [`rds-postgres`](modules/rds-postgres/README.md) | RDS for PostgreSQL |
 | [`resource-group`](modules/resource-group/README.md) | A Resource Group holding every resource that carries the given tags, so an application's resources in one environment can be found and reviewed together |
-| [`rotation-function`](modules/rotation-function/README.md) | AWS's Secrets Manager single-user rotation function for PostgreSQL, installed from the Serverless Application Repository through CloudFormation, using the bootstrap's CloudFormation role |
+| [`rotation-function`](modules/rotation-function/README.md) | AWS's Secrets Manager single-user rotation function for PostgreSQL, installed from the Serverless Application Repository through CloudFormation |
 | [`scheduled-task`](modules/scheduled-task/README.md) | A scheduled job |
 | [`secret`](modules/secret/README.md) | A Secrets Manager secret created without a value |
 | [`service-alarms`](modules/service-alarms/README.md) | The alarms for a web service on ECS behind a load balancer, from AWS's recommended set |

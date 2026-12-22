@@ -29,7 +29,11 @@ variable "role_name_prefix" {
 }
 
 variable "protected_role_names" {
-  description = "Roles no role under the boundary may change, such as the pipeline roles themselves."
+  description = "Every role the account bootstrap creates, by name: the Terraform and deploy roles, and any role for CloudFormation. No role under the boundary may change them."
   type        = list(string)
-  default     = []
+
+  validation {
+    condition     = length(var.protected_role_names) > 0 && alltrue([for name in var.protected_role_names : can(regex("^[A-Za-z0-9+=,.@_-]{1,64}$", name))])
+    error_message = "protected_role_names must name at least the pipelines' own roles, each by its full name: without them a deploy role could rewrite its own trust policy."
+  }
 }

@@ -1,6 +1,7 @@
 # AWS's Secrets Manager single-user rotation function for PostgreSQL, installed from the Serverless
-# Application Repository through CloudFormation, using the bootstrap's CloudFormation role: the
-# function's role cannot carry the permissions boundary. See README.md.
+# Application Repository through CloudFormation. The function's role cannot carry the permissions
+# boundary, so an operator installs it from the bootstrap, or a pipeline does through the bootstrap's
+# CloudFormation role. See README.md.
 data "aws_serverlessapplicationrepository_application" "rotation" {
   application_id   = var.application_id
   semantic_version = var.application_version
