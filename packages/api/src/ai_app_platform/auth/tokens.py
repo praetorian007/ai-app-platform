@@ -3,7 +3,8 @@
 The API accepts only access tokens the internal issuer issued for the application's own
 registration, validated for signature (RS256), issuer, audience, expiry and not-before on every
 request. A token with `scp` is delegated: it must include AUTH_USER_SCOPE, and its actor is a person.
-A token without `scp` is app-only: its `roles` claim must carry at least one permission, and its actor is a system.
+A token without `scp` is app-only: it must name its client, its `roles` claim must carry at least one permission,
+and its actor is a system. An ID token, which the same issuer signs for the same audience, is refused.
 """
 
 import logging
@@ -19,6 +20,10 @@ logger = logging.getLogger(__name__)
 
 # Allowed difference between the issuer's clock and the API's when checking iat, nbf and exp.
 CLOCK_SKEW_SECONDS = 60
+
+# Claims an ID token carries and an access token does not (OpenID Connect Core, sections 2 and 3.3.2.11).
+# Every sign-in this platform starts sends a nonce, so each ID token it causes to be issued has one.
+ID_TOKEN_CLAIMS = frozenset({"nonce", "at_hash", "c_hash"})
 
 
 def validate_bearer_token(token: str, providers: Providers, settings: PlatformSettings) -> AuthContext:
@@ -41,6 +46,10 @@ def validate_bearer_token(token: str, providers: Providers, settings: PlatformSe
         logger.info("Bearer token refused", extra={"reason": type(error).__name__})
         raise AuthenticationError("invalid token", reason=RefusalReason.INVALID_TOKEN) from None
 
+    if not ID_TOKEN_CLAIMS.isdisjoint(claims):
+        logger.info("Bearer token refused", extra={"reason": "ID token"})
+        raise AuthenticationError("invalid token", reason=RefusalReason.INVALID_TOKEN)
+
     subject = claims.get(settings.auth_subject_claim)
     roles = claims.get("roles", [])
     if not isinstance(subject, str) or not subject or not isinstance(roles, list):
@@ -48,6 +57,7 @@ def validate_bearer_token(token: str, providers: Providers, settings: PlatformSe
         raise AuthenticationError("invalid token", reason=RefusalReason.INVALID_TOKEN)
     permissions = frozenset(role for role in roles if isinstance(role, str))  # pyright: ignore[reportUnknownVariableType]
 
+    client_id = claims.get("azp") or claims.get("appid")
     scopes = claims.get("scp")
     if scopes is not None:
         if not isinstance(scopes, str) or settings.auth_user_scope not in scopes.split():
@@ -58,9 +68,11 @@ def validate_bearer_token(token: str, providers: Providers, settings: PlatformSe
         if not permissions:
             logger.info("Bearer token refused", extra={"reason": "app-only token without roles"})
             raise AuthenticationError("invalid token", reason=RefusalReason.INVALID_TOKEN)
+        if not isinstance(client_id, str):
+            logger.info("Bearer token refused", extra={"reason": "app-only token without a client"})
+            raise AuthenticationError("invalid token", reason=RefusalReason.INVALID_TOKEN)
         actor_type = ActorType.SYSTEM
 
-    client_id = claims.get("azp") or claims.get("appid")
     return AuthContext(
         subject=subject,
         actor_type=actor_type,
