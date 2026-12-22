@@ -2,6 +2,10 @@
 
 Each version's changes to the reusable workflows that an application would notice. A breaking change is a new major version.
 
+## Unreleased
+
+- `deploy-application` keeps a task definition's volumes when it registers a new revision. Before, it left them out, so a revision whose container mounts one was refused.
+
 ## 0.7.0
 
 - `deploy-application` labels a release with the commit it was built from. With `build-run-id`, `APP_VERSION` and the tag of an image copied to another account's repository named the deploying run's commit, so after a promotion or a rollback the health endpoint could name a commit that was not running. It is read from the build's run, so it is right for releases already built.

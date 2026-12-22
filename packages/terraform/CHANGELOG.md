@@ -2,6 +2,10 @@
 
 Each version's changes that an application would notice. A breaking change is a new major version.
 
+## Unreleased
+
+- `ecs-task-definition`: the new input `read_only_root_filesystem` makes the container's root filesystem read-only, and `writable_paths` names the paths it may still write to, such as `/tmp`, each an empty volume. Both are off by default, and the container is then as it was. Use them with a release of the workflows after 0.7.0, whose `deploy-application` keeps a task definition's volumes. The module's README says what the image needs.
+
 ## 0.4.0
 
 - `cdn-distribution`: the API's behaviour uses AWS's managed `CachingDisabled` cache policy instead of the module's own, so CloudFront neither caches an API response nor answers simultaneous requests with one response. `Authorization` now reaches the API through the origin request policy alone. A plan shows the distribution updated in place and the `{name}-api` cache policy destroyed. The identity that plans and applies needs `cloudfront:ListCachePolicies` and `cloudfront:GetCachePolicy`.
