@@ -3,6 +3,12 @@ variable "name" {
   type        = string
 }
 
+variable "log_retention_days" {
+  description = "Days the log of blocked and counted requests is kept (Standard configuration default C-09)."
+  type        = number
+  default     = 30
+}
+
 variable "rate_limit" {
   description = "Requests per client IP in any 5 minutes to rate_limited_path_prefix before the client is blocked."
   type        = number
