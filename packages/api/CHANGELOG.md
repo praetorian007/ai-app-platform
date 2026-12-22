@@ -2,6 +2,11 @@
 
 Each version's changes that an application would notice. A breaking change is a new major version.
 
+## Unreleased
+
+- The log formatter leaves out more fields that name a credential or a person: any name ending in `_token`, `_secret`, `_password`, `_cookie`, `_authorization`, `_api_key`, `_private_key`, `_email`, `_oid` or `_subject`, and names such as `client_assertion`, `database_url` and `preferred_username`. Hyphens and capitals make no difference, so `accessToken` and `Set-Cookie` are covered. It also looks inside mappings, lists and tuples, so a logged set of headers no longer includes `Authorization`. Before, only eight exact names were left out, and only at the top level.
+- A field passed through `extra` no longer replaces the line's own `timestamp`, `level`, `logger`, `message`, `correlation_id` or `request_id`. A job outside a request, which has neither ID, may still give its own.
+
 ## 0.17.0
 
 - `CorrelationMiddleware` adds `Cache-Control: no-store` to a response that has no `Cache-Control`, including the sign-in endpoints' and error responses. A route that may be cached sets its own header, as before, and keeps it; one that relied on a browser revalidating a response with an `ETag` and no `Cache-Control` now needs `private, no-cache`.
