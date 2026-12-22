@@ -58,3 +58,16 @@ run "the_log_is_kept_as_long_as_asked" {
     error_message = "The retention period given must be used."
   }
 }
+
+run "the_logs_use_the_key_given" {
+  command = apply
+
+  variables {
+    log_kms_key_arn = "arn:aws:kms:us-east-1:111122223333:key/00000000-0000-4000-8000-000000000001"
+  }
+
+  assert {
+    condition     = aws_cloudwatch_log_group.waf.kms_key_id == var.log_kms_key_arn
+    error_message = "The key given must encrypt the logs."
+  }
+}

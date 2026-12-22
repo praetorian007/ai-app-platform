@@ -150,3 +150,16 @@ run "a_parameter_given_twice_is_refused" {
 
   expect_failures = [var.parameters]
 }
+
+run "the_logs_use_the_key_given" {
+  command = plan
+
+  variables {
+    log_kms_key_arn = "arn:aws:kms:ap-southeast-2:111122223333:key/00000000-0000-4000-8000-000000000001"
+  }
+
+  assert {
+    condition     = alltrue([for group in aws_cloudwatch_log_group.this : group.kms_key_id == var.log_kms_key_arn])
+    error_message = "The key given must encrypt the logs."
+  }
+}

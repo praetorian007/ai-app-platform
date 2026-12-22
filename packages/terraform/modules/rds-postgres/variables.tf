@@ -73,6 +73,12 @@ variable "master_username" {
   default     = "dbadmin"
 }
 
+variable "log_kms_key_arn" {
+  description = "A customer-managed KMS key for the logs, whose key policy lets CloudWatch Logs use it; null for CloudWatch's own encryption."
+  type        = string
+  default     = null
+}
+
 variable "log_retention_days" {
   description = "Days the database's logs are kept in CloudWatch (Standard configuration default C-09)."
   type        = number

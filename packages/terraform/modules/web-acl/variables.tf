@@ -3,6 +3,12 @@ variable "name" {
   type        = string
 }
 
+variable "log_kms_key_arn" {
+  description = "A customer-managed KMS key in us-east-1 for the log, whose key policy lets CloudWatch Logs use it; null for CloudWatch's own encryption."
+  type        = string
+  default     = null
+}
+
 variable "log_retention_days" {
   description = "Days the log of blocked and counted requests is kept (Standard configuration default C-09)."
   type        = number

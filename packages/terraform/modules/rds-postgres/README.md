@@ -60,6 +60,7 @@ Its tests, in `tests/`, run with `terraform test` against mocked providers.
 | `deletion_protection` | `bool` | No | Whether the instance is protected from deletion; a final snapshot is also kept when true. Set it to false only for an environment whose data may be lost. |
 | `kms_key_arn` | `string` | No | A customer-managed KMS key for storage, Performance Insights and the master password; null for AWS-managed keys. |
 | `master_username` | `string` | No | The master user, used only to create the application's users. |
+| `log_kms_key_arn` | `string` | No | A customer-managed KMS key for the logs, whose key policy lets CloudWatch Logs use it; null for CloudWatch's own encryption. |
 | `log_retention_days` | `number` | No | Days the database's logs are kept in CloudWatch (Standard configuration default C-09). |
 | `parameters` | `list(object({ name = string, value = string, apply_method = optional(string, "immediate") }))` | No | Further PostgreSQL parameters for the parameter group, each with its apply method: immediate, or pending-reboot for a static parameter such as shared_preload_libraries, which takes effect at the instance's next restart. The module's own (rds.force_ssl, ssl_min_protocol_version, log_connections, log_disconnections and log_error_verbosity) cannot be given. |
 

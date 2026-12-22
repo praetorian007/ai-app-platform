@@ -4,11 +4,12 @@
 # authorisation code.
 #
 # AWS WAF writes only to a log group whose name starts with aws-waf-logs-, in the web ACL's own region.
-# CloudWatch encrypts it with its own key (AWS-0017).
+# A customer-managed key is optional (AWS-0017); without one, CloudWatch encrypts it with its own key.
 #trivy:ignore:AWS-0017
 resource "aws_cloudwatch_log_group" "waf" {
   name              = "aws-waf-logs-${var.name}"
   retention_in_days = var.log_retention_days
+  kms_key_id        = var.log_kms_key_arn
 }
 
 resource "aws_wafv2_web_acl_logging_configuration" "this" {

@@ -1,10 +1,6 @@
 # RDS for PostgreSQL (the template's 12-aws-deployment.md#database): private, encrypted at rest, TLS
 # required, and with a master password RDS creates, keeps in Secrets Manager and rotates itself,
 # so no password passes through Terraform or its state.
-locals {
-  exported_logs = ["postgresql", "upgrade"]
-}
-
 resource "aws_db_subnet_group" "this" {
   name       = var.identifier
   subnet_ids = var.subnet_ids
@@ -56,13 +52,15 @@ resource "aws_db_parameter_group" "this" {
 
 # The log groups the instance writes to. Created here, before the instance, so that they have a
 # retention period: RDS would otherwise create them itself, and CloudWatch would keep them for ever.
-# CloudWatch encrypts them with its own key (AWS-0017).
+# A customer-managed key is optional (AWS-0017); without one, CloudWatch encrypts them with its own key.
+# The names are those the instance exports, below.
 #trivy:ignore:AWS-0017
 resource "aws_cloudwatch_log_group" "this" {
-  for_each = toset(local.exported_logs)
+  for_each = toset(["postgresql", "upgrade"])
 
   name              = "/aws/rds/instance/${var.identifier}/${each.value}"
   retention_in_days = var.log_retention_days
+  kms_key_id        = var.log_kms_key_arn
 }
 
 # IAM database authentication is not used: the application's users sign in with passwords from
@@ -101,7 +99,7 @@ resource "aws_db_instance" "this" {
   auto_minor_version_upgrade          = true
   performance_insights_enabled        = true
   performance_insights_kms_key_id     = var.kms_key_arn
-  enabled_cloudwatch_logs_exports     = local.exported_logs
+  enabled_cloudwatch_logs_exports     = ["postgresql", "upgrade"]
   iam_database_authentication_enabled = false
   apply_immediately                   = false
 
