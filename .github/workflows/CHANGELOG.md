@@ -2,6 +2,10 @@
 
 Each version's changes to the reusable workflows that an application would notice. A breaking change is a new major version.
 
+## Unreleased
+
+- `terraform-apply` takes the optional input `plan-role-arn`, a read-only role. With it, a job outside the GitHub Environment shows the plan in the run's summary before the environment asks for approval, and the apply stops if its own plan reads differently. Before, the plan was made only after the approval. The role must trust the branch the workflow runs on. Without the input, the workflow applies as it did, and shows a skipped "Plan" job.
+
 ## 0.7.0
 
 - `deploy-application` labels a release with the commit it was built from. With `build-run-id`, `APP_VERSION` and the tag of an image copied to another account's repository named the deploying run's commit, so after a promotion or a rollback the health endpoint could name a commit that was not running. It is read from the build's run, so it is right for releases already built.
