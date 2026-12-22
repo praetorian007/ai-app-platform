@@ -99,8 +99,8 @@ resource "aws_cloudfront_response_headers_policy" "security" {
   }
 }
 
-# Requests are logged by the API, with their correlation IDs, and counted by AWS WAF; standard
-# logging would need a log bucket (AWS-0010). Without a custom domain, CloudFront's own certificate
+# The API logs the requests it receives, with their correlation IDs, and the web ACL logs those AWS WAF
+# blocks; standard logging would need a log bucket (AWS-0010). Without a custom domain, CloudFront's own certificate
 # sets the viewer TLS version (AWS-0013); with one, minimum_tls_policy does, at TLS 1.2 or later.
 #trivy:ignore:AWS-0010
 #trivy:ignore:AWS-0013

@@ -9,7 +9,7 @@ from fnmatch import fnmatchcase
 from typing import Annotated, Literal, Self
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import HttpUrl, PositiveInt, SecretStr, field_validator, model_validator
+from pydantic import Field, HttpUrl, NonNegativeInt, PositiveInt, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode
 
 AppEnvironment = Literal["local", "dev", "test", "prod"]
@@ -36,8 +36,10 @@ class PlatformSettings(BaseSettings):
     # certificate by its SHA-256 thumbprint alone, as Entra ID's certificate credentials page now describes.
     auth_client_assertion_algorithm: Literal["RS256", "PS256"] = "RS256"
     auth_user_scope: str = "access_as_user"
-    session_idle_minutes: PositiveInt = 30
-    session_max_hours: PositiveInt = 10
+    # Permissions are read at sign-in, so these are also how long withdrawn access can last. The most each
+    # may be is NIST SP 800-63B-4's recommendation for AAL2 (sections 2.2.3 and 5.2).
+    session_idle_minutes: Annotated[int, Field(ge=1, le=60)] = 30
+    session_max_hours: Annotated[int, Field(ge=1, le=24)] = 10
     # Send the session cookie with no Max-Age or Expires, so the browser is asked to keep it only while it
     # is open. The session still ends on the server after SESSION_IDLE_MINUTES or SESSION_MAX_HOURS.
     session_cookie_browser_only: bool = False
@@ -53,6 +55,9 @@ class PlatformSettings(BaseSettings):
     database_password: SecretStr | None = None
     database_credentials_cache_seconds: PositiveInt = 300
     database_lock_timeout_seconds: PositiveInt = 5
+    # The longest a statement may run; 0 for no limit, as a migration or a long job needs. CloudFront gives up
+    # on the API after 30 seconds, so nobody is waiting for a request's statement that takes longer.
+    database_statement_timeout_seconds: NonNegativeInt = 30
 
     @field_validator("auth_allowed_issuer_hosts", mode="before")
     @classmethod
@@ -74,6 +79,9 @@ class PlatformSettings(BaseSettings):
     def _check_settings(self) -> Self:
         if (self.auth_external_metadata_url is None) != (self.auth_external_client_id is None):
             raise ValueError("AUTH_EXTERNAL_METADATA_URL and AUTH_EXTERNAL_CLIENT_ID are set together")
+        # Otherwise the statement timeout always ends a wait for a lock first, and no request answers RETRY.
+        if 0 < self.database_statement_timeout_seconds <= self.database_lock_timeout_seconds:
+            raise ValueError("DATABASE_STATEMENT_TIMEOUT_SECONDS must be 0 or more than DATABASE_LOCK_TIMEOUT_SECONDS")
         if self.app_environment != "local":
             self._check_deployed()
         return self

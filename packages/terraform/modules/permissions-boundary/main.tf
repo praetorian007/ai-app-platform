@@ -31,13 +31,21 @@ data "aws_iam_policy_document" "boundary" {
     resources = ["*"]
   }
 
+  # Every action that changes a role, or who can assume it, is allowed only on a role that carries this
+  # boundary. A role without it, such as the one the bootstrap gives CloudFormation, cannot be touched.
   statement {
-    sid = "CreateOwnRolesWithThisBoundary"
+    sid = "ManageOwnRolesWithThisBoundary"
     actions = [
+      "iam:AttachRolePolicy",
       "iam:CreateRole",
+      "iam:DeleteRole",
+      "iam:DeleteRolePolicy",
+      "iam:DetachRolePolicy",
       "iam:PutRolePermissionsBoundary",
       "iam:PutRolePolicy",
-      "iam:AttachRolePolicy",
+      "iam:UpdateAssumeRolePolicy",
+      "iam:UpdateRole",
+      "iam:UpdateRoleDescription",
     ]
     resources = [local.own_roles]
 
@@ -48,18 +56,13 @@ data "aws_iam_policy_document" "boundary" {
     }
   }
 
+  # IAM has no permissions boundary condition for these actions.
   statement {
-    sid = "ManageOwnRoles"
+    sid = "TagAndPassOwnRoles"
     actions = [
-      "iam:DeleteRole",
-      "iam:DeleteRolePolicy",
-      "iam:DetachRolePolicy",
+      "iam:PassRole",
       "iam:TagRole",
       "iam:UntagRole",
-      "iam:UpdateRole",
-      "iam:UpdateRoleDescription",
-      "iam:UpdateAssumeRolePolicy",
-      "iam:PassRole",
     ]
     resources = [local.own_roles]
   }
@@ -83,24 +86,23 @@ data "aws_iam_policy_document" "boundary" {
     resources = [local.policy_arn, local.own_roles]
   }
 
-  dynamic "statement" {
-    for_each = length(local.protected) > 0 ? [1] : []
-
-    content {
-      sid    = "KeepTheProtectedRoles"
-      effect = "Deny"
-      actions = [
-        "iam:AttachRolePolicy",
-        "iam:DeleteRole",
-        "iam:DeleteRolePolicy",
-        "iam:DetachRolePolicy",
-        "iam:PutRolePermissionsBoundary",
-        "iam:PutRolePolicy",
-        "iam:UpdateAssumeRolePolicy",
-        "iam:UpdateRole",
-      ]
-      resources = local.protected
-    }
+  # The pipeline roles carry the boundary themselves, so without this a deploy role could rewrite its
+  # own trust and be assumed from anywhere.
+  statement {
+    sid    = "KeepTheProtectedRoles"
+    effect = "Deny"
+    actions = [
+      "iam:AttachRolePolicy",
+      "iam:DeleteRole",
+      "iam:DeleteRolePolicy",
+      "iam:DetachRolePolicy",
+      "iam:PutRolePermissionsBoundary",
+      "iam:PutRolePolicy",
+      "iam:UpdateAssumeRolePolicy",
+      "iam:UpdateRole",
+      "iam:UpdateRoleDescription",
+    ]
+    resources = local.protected
   }
 }
 

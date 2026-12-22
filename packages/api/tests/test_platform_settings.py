@@ -30,6 +30,17 @@ def test_valid_deployed_settings_are_accepted() -> None:
     assert platform().app_environment == "prod"
 
 
+@pytest.mark.parametrize(
+    ("setting", "most"),
+    [("session_idle_minutes", 60), ("session_max_hours", 24)],
+)
+def test_a_session_cannot_be_made_to_last_longer_than_the_limits(setting: str, most: int) -> None:
+    assert getattr(platform(**{setting: most}), setting) == most
+    for refused in (most + 1, 0):
+        with pytest.raises(ValidationError, match=setting):
+            platform(**{setting: refused})
+
+
 @pytest.mark.parametrize("environment", ["dev", "test", "prod"])
 def test_checks_apply_in_every_deployed_environment(environment: str) -> None:
     with pytest.raises(ValidationError, match="DATABASE_SSL_MODE"):

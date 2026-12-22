@@ -38,7 +38,7 @@ on:
         type: string
         required: true
       build-run-id:
-        description: The run that built the release to deploy; empty for this run
+        description: The run that built the release to deploy, which must have succeeded, been started by a push or by hand, and be of a commit on the default branch; empty for this run
         type: string
         default: ""
       app-settings-json:
@@ -80,6 +80,39 @@ jobs:
         with:
           persist-credentials: false
 
+      # Any run can upload an artifact named release, so an earlier run's build is deployed only if the run
+      # succeeded and was of reviewed code: started by a push or by hand, at a commit on the default
+      # branch. The commit is looked up, because a tag or a fork's branch can share the branch's name.
+      # The release is then labelled with the commit it was built from, not with this run's.
+      - name: Check the build's run and find its commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN_ID: ${{ inputs.build-run-id }}
+        run: |
+          refuse() { echo "::error::Run $BUILD_RUN_ID cannot be deployed: $1"; exit 1; }
+          commit="$GITHUB_SHA"
+          if [ -n "$BUILD_RUN_ID" ] && [ "$BUILD_RUN_ID" != "$GITHUB_RUN_ID" ]; then
+            [[ "$BUILD_RUN_ID" =~ ^[0-9]+$ ]] || refuse "build-run-id must be a run's number"
+            run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN_ID")" || refuse "it could not be read"
+            commit="$(jq -r .head_sha <<< "$run")"
+            [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || refuse "its commit could not be read"
+            conclusion="$(jq -r '.conclusion // .status' <<< "$run")"
+            [ "$conclusion" = success ] || refuse "it did not succeed ($conclusion)"
+            event="$(jq -r .event <<< "$run")"
+            case "$event" in
+              push | workflow_dispatch) ;;
+              *) refuse "it was started by $event, not by a push or by hand" ;;
+            esac
+            branch="$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)" || refuse "the default branch could not be read"
+            position="$(gh api "repos/$GITHUB_REPOSITORY/compare/$branch...$commit" --jq .status)" \
+              || refuse "its commit could not be compared with $branch"
+            case "$position" in
+              identical | behind) ;;
+              *) refuse "its commit $commit is not on $branch" ;;
+            esac
+          fi
+          echo "RELEASE_COMMIT=$commit" >> "$GITHUB_ENV"
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release
@@ -111,26 +144,15 @@ jobs:
             -backend-config="region=$AWS_REGION_NAME" > /dev/null
           terraform output -json > "$RUNNER_TEMP/outputs.json"
 
-      # The release's own commit, not this run's: a promotion or a rollback deploys an earlier run's build.
-      - name: Find the commit the release was built from
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BUILD_RUN_ID: ${{ inputs.build-run-id }}
-        run: |
-          commit="$GITHUB_SHA"
-          if [ -n "$BUILD_RUN_ID" ]; then
-            commit="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN_ID" --jq .head_sha)"
-          fi
-          if ! [[ "$commit" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "::error::The commit of run $BUILD_RUN_ID could not be read"
-            exit 1
-          fi
-          echo "RELEASE_COMMIT=$commit" >> "$GITHUB_ENV"
-
       - name: Put the image in the environment's repository
         run: |
           source_image="$(cat "$RUNNER_TEMP/release/image.txt")"
           repository="$(jq -r '.ecr_repository_url.value' "$RUNNER_TEMP/outputs.json")"
+          # The registry named here is given a login, so it must be an ECR one.
+          if ! [[ "$source_image" =~ ^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com(\.cn)?/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::The release's image.txt does not name an image in ECR by its digest"
+            exit 1
+          fi
           digest="${source_image#*@}"
           # Another account's build is copied unchanged, so the digest shows it is the same build. Tags are
           # immutable, so one already copied, by an earlier deployment of the same build, is not pushed again.
@@ -175,7 +197,7 @@ jobs:
             aws ecs describe-task-definition --task-definition "$family" --query taskDefinition --output json \
               | jq --arg image "$IMAGE" --argjson settings "$settings" --argjson with_settings "$with_settings" '
                   {family, taskRoleArn, executionRoleArn, networkMode, requiresCompatibilities, cpu, memory, runtimePlatform,
-                   containerDefinitions: [.containerDefinitions[] | .image = $image
+                   volumes: (.volumes // []), containerDefinitions: [.containerDefinitions[] | .image = $image
                      | if $with_settings then
                          .environment = ([(.environment // [])[] | {(.name): .value}] | add // {} | . + $settings
                            | to_entries | map({name: .key, value: (.value | tostring)}))

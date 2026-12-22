@@ -1,6 +1,7 @@
 """The platform's tables, as `create_platform_tables` creates them for a new application, used by the
 sessions and audit code (specs/30-data-model.md, specs/31-audit.md). Needs the test database."""
 
+import dataclasses
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -15,7 +16,13 @@ from sqlalchemy.orm import Session
 from ai_app_platform.audit.models import AuditRecord
 from ai_app_platform.audit.service import AuditService, note_caller
 from ai_app_platform.auth.context import ActorType, AuthContext
-from ai_app_platform.auth.sessions import AuthSession, create_session, delete_ended_sessions, find_active_session
+from ai_app_platform.auth.sessions import (
+    AuthSession,
+    create_session,
+    delete_ended_sessions,
+    delete_sessions_of,
+    find_active_session,
+)
 from ai_app_platform.database import Base
 from ai_app_platform.migrations import drop_platform_session_issuer_and_tenant
 from ai_app_platform.settings import PlatformSettings
@@ -103,6 +110,21 @@ def test_ended_sessions_are_deleted(db_session: Session) -> None:
     create_session(db_session, PERSON, SETTINGS, now=now)
 
     assert delete_ended_sessions(db_session, SETTINGS, now=now) == 1
+
+
+def test_all_of_one_persons_sessions_are_deleted_and_nobody_elses(db_session: Session) -> None:
+    someone_else = dataclasses.replace(PERSON, subject="00000000-0000-4000-8000-000000000002")
+    first, _ = create_session(db_session, PERSON, SETTINGS)
+    second, _ = create_session(db_session, PERSON, SETTINGS)
+    theirs, _ = create_session(db_session, someone_else, SETTINGS)
+
+    assert delete_sessions_of(db_session, PERSON.subject, provider="external") == 0
+    assert delete_sessions_of(db_session, PERSON.subject) == 2
+
+    assert find_active_session(db_session, first, SETTINGS) is None
+    assert find_active_session(db_session, second, SETTINGS) is None
+    assert find_active_session(db_session, theirs, SETTINGS) is not None
+    assert delete_sessions_of(db_session, PERSON.subject) == 0
 
 
 def test_an_audit_record_carries_the_callers_name_when_the_caller_acted(db_session: Session) -> None:
