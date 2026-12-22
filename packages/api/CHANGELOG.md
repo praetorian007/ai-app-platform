@@ -2,6 +2,10 @@
 
 Each version's changes that an application would notice. A breaking change is a new major version.
 
+## Unreleased
+
+- `POST /api/auth/logout` with no live session answers 200 with the internal provider's sign-out address, and clears the session cookie if one was sent, instead of 401. A person whose session had ended was sent to sign in, and could be signed straight back in, when they chose to sign out. With a live session it is unchanged, including the cross-site request forgery check.
+
 ## 0.16.0
 
 - The `filter-in-the-database` Semgrep rule also reports rows read with `session.scalars(...).unique().all()`, as a query that joins related rows reads them, and then counted, indexed or filtered in Python, with or without `list(...)` around them. 0.15.0 missed that form. **An application may get new findings**, such as a page split written with `len()` on such rows; `split_page` replaces it, as it does for the forms 0.15.0 added.
