@@ -27,7 +27,13 @@ variable "policy_documents" {
 }
 
 variable "expire_after_days" {
-  description = "Days after which objects are deleted; null to keep them."
+  description = "Days after which objects are deleted; null to keep them. With versioning, the deleted object stays as an earlier version."
+  type        = number
+  default     = null
+}
+
+variable "expire_earlier_versions_after_days" {
+  description = "Days after which a replaced or deleted object's earlier version is deleted for good; null to keep them. Only a bucket that has had versioning has any."
   type        = number
   default     = null
 }

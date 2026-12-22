@@ -5,6 +5,8 @@ Each version's changes that an application would notice. A breaking change is a 
 ## Unreleased
 
 - `cdn-distribution`: the API's behaviour uses AWS's managed `CachingDisabled` cache policy instead of the module's own, so CloudFront neither caches an API response nor answers simultaneous requests with one response. `Authorization` now reaches the API through the origin request policy alone. A plan shows the distribution updated in place and the `{name}-api` cache policy destroyed. The identity that plans and applies needs `cloudfront:ListCachePolicies` and `cloudfront:GetCachePolicy`.
+- `private-bucket`: the parts of an upload that never finished are deleted after 7 days in every bucket. Before, the rule was turned off in a bucket without `expire_after_days`. A plan shows the lifecycle configuration updated in place.
+- `private-bucket`: the new input `expire_earlier_versions_after_days` deletes earlier versions for good, in a bucket with versioning. Without it they are kept, as before.
 
 ## 0.3.1
 
