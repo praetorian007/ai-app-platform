@@ -21,7 +21,9 @@ def test_healthy_when_the_database_responds(client: TestClient) -> None:
     assert response.headers["Cache-Control"] == "no-store"
 
 
-def test_unhealthy_when_the_database_does_not_respond(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_unhealthy_when_the_database_does_not_respond(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     def unavailable() -> None:
         raise ConnectionError("database down")
 
@@ -31,6 +33,11 @@ def test_unhealthy_when_the_database_does_not_respond(client: TestClient, monkey
     assert response.status_code == 503
     assert response.json() == {"status": "unhealthy", "checks": {"database": "unavailable"}}
     assert response.headers["Cache-Control"] == "no-store"
+    logged = [record for record in caplog.records if record.name == "ai_app_platform.routes.health"]
+    assert [(record.levelname, getattr(record, "reason", None)) for record in logged] == [
+        ("WARNING", "ConnectionError")
+    ]
+    assert "database down" not in caplog.text
 
 
 def test_needs_no_authentication(client: TestClient) -> None:

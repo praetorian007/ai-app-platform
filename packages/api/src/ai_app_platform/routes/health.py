@@ -1,5 +1,6 @@
 """Health endpoint (specs/20-api-scaffold.md#health-endpoint). Platform module."""
 
+import logging
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -9,6 +10,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 
 from ai_app_platform.config import configuration
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["Health"])
 
@@ -40,7 +43,9 @@ def health_check() -> JSONResponse:
     try:
         with configuration().session_factory() as session:
             session.execute(text("SELECT 1"))
-    except Exception:
+    except Exception as error:
+        # The kind of error only: a driver's message can name the host and user.
+        logger.warning("Health check could not reach the database", extra={"reason": type(error).__name__})
         unhealthy = UnhealthyResponse(checks={"database": "unavailable"})
         return JSONResponse(unhealthy.model_dump(), status_code=status.HTTP_503_SERVICE_UNAVAILABLE, headers=NO_STORE)
 

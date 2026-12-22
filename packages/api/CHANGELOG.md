@@ -2,6 +2,11 @@
 
 Each version's changes that an application would notice. A breaking change is a new major version.
 
+## Unreleased
+
+- A sign-in cookie whose values are of the wrong type is treated as unreadable, so the sign-in starts again. Before, some answered 500.
+- `GET /api/health` logs a warning naming the kind of error when it cannot reach the database, which it reported only in its 503 response before.
+
 ## 0.16.0
 
 - The `filter-in-the-database` Semgrep rule also reports rows read with `session.scalars(...).unique().all()`, as a query that joins related rows reads them, and then counted, indexed or filtered in Python, with or without `list(...)` around them. 0.15.0 missed that form. **An application may get new findings**, such as a page split written with `len()` on such rows; `split_page` replaces it, as it does for the forms 0.15.0 added.

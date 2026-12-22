@@ -71,7 +71,17 @@ class SignInFlow:
     def from_cookie(cls, value: str) -> "SignInFlow":
         try:
             data = json.loads(base64.urlsafe_b64decode(value + "=" * (-len(value) % 4)))
-            return cls(**data)
+            flow = cls(**data)
+            # The cookie is not signed, so its values may be of any type. Encoding refuses a lone surrogate,
+            # which JSON can carry and an address cannot.
+            texts = (flow.provider, flow.state, flow.nonce, flow.code_verifier, flow.return_to)
+            for text in texts:
+                if not isinstance(text, str):  # pyright: ignore[reportUnnecessaryIsInstance]
+                    raise TypeError("not text")
+                text.encode()
+            if type(flow.started_at) is not int or type(flow.restarted) is not bool or not flow.nonce.isascii():
+                raise TypeError("not a flow this API started")
+            return flow
         except (ValueError, TypeError) as error:
             raise AuthenticationError("unreadable sign-in cookie", reason=RefusalReason.SIGN_IN_FLOW) from error
 
