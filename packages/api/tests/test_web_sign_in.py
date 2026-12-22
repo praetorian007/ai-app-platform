@@ -4,6 +4,7 @@ import base64
 import datetime
 import hashlib
 import json
+from dataclasses import asdict
 from urllib.parse import parse_qs, urlparse
 
 import jwt
@@ -56,6 +57,27 @@ def test_a_cookie_from_before_flows_had_a_start_time_is_refused() -> None:
     del data["started_at"]
     with pytest.raises(AuthenticationError):
         SignInFlow.from_cookie(base64.urlsafe_b64encode(json.dumps(data).encode()).decode())
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"provider": []},
+        {"state": 5},
+        {"nonce": None},
+        {"nonce": "n\u00f6nce"},
+        {"code_verifier": 5},
+        {"return_to": 5},
+        {"return_to": "/\ud800"},
+        {"started_at": "1000"},
+        {"started_at": 1000.5},
+        {"restarted": "yes"},
+    ],
+)
+def test_a_flow_cookie_with_a_value_of_the_wrong_kind_is_refused(change: dict[str, object]) -> None:
+    flow = {**asdict(SignInFlow("internal", "state", "nonce", "verifier", "/", started_at=1000)), **change}
+    with pytest.raises(AuthenticationError):
+        SignInFlow.from_cookie(base64.urlsafe_b64encode(json.dumps(flow).encode()).decode())
 
 
 def test_a_tampered_flow_cookie_is_refused() -> None:
