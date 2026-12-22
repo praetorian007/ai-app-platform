@@ -2,6 +2,11 @@
 
 Each version's changes that an application would notice. A breaking change is a new major version.
 
+## Unreleased
+
+- `rds-postgres`: the parameter group sets `log_error_verbosity` to `terse`, so the database's log no longer holds an error's `DETAIL`, which quotes the row that failed and may hold personal data. `parameters` can no longer set it. A plan shows the parameter group updated in place; it needs no restart.
+- `rds-postgres`: the module creates the log groups for the instance's logs, kept for the new input `log_retention_days`, 30 by default. Before, RDS created them and they never expired. **An existing instance's log groups must be imported**, as the module's README shows, or the apply fails because they exist. Entries older than the retention period are then deleted. Destroying the database now also deletes its logs.
+
 ## 0.4.0
 
 - `cdn-distribution`: the API's behaviour uses AWS's managed `CachingDisabled` cache policy instead of the module's own, so CloudFront neither caches an API response nor answers simultaneous requests with one response. `Authorization` now reaches the API through the origin request policy alone. A plan shows the distribution updated in place and the `{name}-api` cache policy destroyed. The identity that plans and applies needs `cloudfront:ListCachePolicies` and `cloudfront:GetCachePolicy`.

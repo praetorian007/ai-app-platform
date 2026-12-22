@@ -46,6 +46,51 @@ run "private_encrypted_and_tls_only" {
   }
 }
 
+run "logs_hold_no_row_values_and_expire" {
+  command = plan
+
+  assert {
+    condition     = anytrue([for parameter in aws_db_parameter_group.this.parameter : parameter.name == "log_error_verbosity" && parameter.value == "terse"])
+    error_message = "An error's DETAIL, which quotes the failing row, must not be logged."
+  }
+
+  assert {
+    condition = jsonencode({ for log, group in aws_cloudwatch_log_group.this : group.name => group.retention_in_days }) == jsonencode({
+      "/aws/rds/instance/app-dev/postgresql" = 30
+      "/aws/rds/instance/app-dev/upgrade"    = 30
+    })
+    error_message = "Each exported log's group must have a retention period."
+  }
+
+  assert {
+    condition     = toset(keys(aws_cloudwatch_log_group.this)) == toset(aws_db_instance.this.enabled_cloudwatch_logs_exports)
+    error_message = "Every log the instance exports must have a group created here."
+  }
+}
+
+run "logs_are_kept_as_long_as_asked" {
+  command = plan
+
+  variables {
+    log_retention_days = 90
+  }
+
+  assert {
+    condition     = alltrue([for group in aws_cloudwatch_log_group.this : group.retention_in_days == 90])
+    error_message = "The retention period given must be used."
+  }
+}
+
+run "error_detail_cannot_be_turned_back_on" {
+  command = plan
+
+  variables {
+    parameters = [{ name = "log_error_verbosity", value = "default" }]
+  }
+
+  expect_failures = [var.parameters]
+}
+
 run "further_parameters_with_their_apply_method" {
   command = plan
 
@@ -71,8 +116,8 @@ run "further_parameters_with_their_apply_method" {
   }
 
   assert {
-    condition     = length(aws_db_parameter_group.this.parameter) == 6
-    error_message = "The application's parameters must be added to the module's four."
+    condition     = length(aws_db_parameter_group.this.parameter) == 7
+    error_message = "The application's parameters must be added to the module's five."
   }
 }
 

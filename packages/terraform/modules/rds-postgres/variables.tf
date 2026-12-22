@@ -73,8 +73,14 @@ variable "master_username" {
   default     = "dbadmin"
 }
 
+variable "log_retention_days" {
+  description = "Days the database's logs are kept in CloudWatch (Standard configuration default C-09)."
+  type        = number
+  default     = 30
+}
+
 variable "parameters" {
-  description = "Further PostgreSQL parameters for the parameter group, each with its apply method: immediate, or pending-reboot for a static parameter such as shared_preload_libraries, which takes effect at the instance's next restart. The module's own (rds.force_ssl, ssl_min_protocol_version, log_connections and log_disconnections) cannot be given."
+  description = "Further PostgreSQL parameters for the parameter group, each with its apply method: immediate, or pending-reboot for a static parameter such as shared_preload_libraries, which takes effect at the instance's next restart. The module's own (rds.force_ssl, ssl_min_protocol_version, log_connections, log_disconnections and log_error_verbosity) cannot be given."
   type = list(object({
     name         = string
     value        = string
@@ -84,9 +90,9 @@ variable "parameters" {
 
   validation {
     condition = alltrue([for parameter in var.parameters : !contains(
-      ["rds.force_ssl", "ssl_min_protocol_version", "log_connections", "log_disconnections"], lower(parameter.name)
+      ["rds.force_ssl", "ssl_min_protocol_version", "log_connections", "log_disconnections", "log_error_verbosity"], lower(parameter.name)
     )])
-    error_message = "parameters cannot set rds.force_ssl, ssl_min_protocol_version, log_connections or log_disconnections, which the module sets."
+    error_message = "parameters cannot set rds.force_ssl, ssl_min_protocol_version, log_connections, log_disconnections or log_error_verbosity, which the module sets."
   }
 
   validation {
