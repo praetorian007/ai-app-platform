@@ -38,4 +38,56 @@ run "one_fargate_container" {
     condition     = jsondecode(aws_ecs_task_definition.this.container_definitions)[0].logConfiguration.logDriver == "awslogs"
     error_message = "The container must log to CloudWatch."
   }
+
+  assert {
+    condition     = jsondecode(aws_ecs_task_definition.this.container_definitions)[0].readonlyRootFilesystem == false && !can(jsondecode(aws_ecs_task_definition.this.container_definitions)[0].mountPoints) && length(aws_ecs_task_definition.this.volume) == 0
+    error_message = "Without the new inputs, the container must be as it was."
+  }
+}
+
+run "a_read_only_root_with_writable_paths" {
+  command = plan
+
+  variables {
+    read_only_root_filesystem = true
+    writable_paths            = ["/tmp", "/var/cache/app"]
+  }
+
+  assert {
+    condition     = jsondecode(aws_ecs_task_definition.this.container_definitions)[0].readonlyRootFilesystem
+    error_message = "The root filesystem must be read-only."
+  }
+
+  assert {
+    condition = jsonencode(jsondecode(aws_ecs_task_definition.this.container_definitions)[0].mountPoints) == jsonencode([
+      { containerPath = "/tmp", readOnly = false, sourceVolume = "tmp" },
+      { containerPath = "/var/cache/app", readOnly = false, sourceVolume = "var-cache-app" },
+    ])
+    error_message = "Each writable path must be mounted from a volume of its own, and be writable."
+  }
+
+  assert {
+    condition     = toset([for volume in aws_ecs_task_definition.this.volume : volume.name]) == toset(["tmp", "var-cache-app"])
+    error_message = "The task must have the volumes its mount points name."
+  }
+}
+
+run "the_whole_root_cannot_be_writable" {
+  command = plan
+
+  variables {
+    writable_paths = ["/"]
+  }
+
+  expect_failures = [var.writable_paths]
+}
+
+run "a_relative_path_is_refused" {
+  command = plan
+
+  variables {
+    writable_paths = ["tmp"]
+  }
+
+  expect_failures = [var.writable_paths]
 }

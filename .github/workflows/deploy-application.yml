@@ -197,7 +197,7 @@ jobs:
             aws ecs describe-task-definition --task-definition "$family" --query taskDefinition --output json \
               | jq --arg image "$IMAGE" --argjson settings "$settings" --argjson with_settings "$with_settings" '
                   {family, taskRoleArn, executionRoleArn, networkMode, requiresCompatibilities, cpu, memory, runtimePlatform,
-                   containerDefinitions: [.containerDefinitions[] | .image = $image
+                   volumes: (.volumes // []), containerDefinitions: [.containerDefinitions[] | .image = $image
                      | if $with_settings then
                          .environment = ([(.environment // [])[] | {(.name): .value}] | add // {} | . + $settings
                            | to_entries | map({name: .key, value: (.value | tostring)}))

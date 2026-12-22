@@ -7,6 +7,7 @@ Each version's changes to the reusable workflows that an application would notic
 - `deploy-application` checks the run named in `build-run-id` before it downloads the build, and before it has any AWS credentials. The run must have succeeded, have been started by a push or by hand, and be of a commit on the default branch. Before, the `release` artifact of any run in the repository was deployed, including a pull request's. **A build whose run failed later, such as at the deployment to `dev`, is refused** until its failed jobs are rerun and pass. What the caller grants is unchanged.
 - `deploy-application` stops unless the release's `image.txt` names an image in ECR by its digest. Before, it logged in to whichever registry the file named.
 - `terraform-apply` takes the optional input `plan-role-arn`, a read-only role. With it, a job outside the GitHub Environment shows the plan in the run's summary before the environment asks for approval, and the apply stops if its own plan reads differently. Before, the plan was made only after the approval. The role must trust the branch the workflow runs on. Without the input, the workflow applies as it did, and shows a skipped "Plan" job.
+- `deploy-application` keeps a task definition's volumes when it registers a new revision. Before, it left them out, so a revision whose container mounts one was refused.
 
 ## 0.7.0
 
