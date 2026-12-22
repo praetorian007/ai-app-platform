@@ -80,6 +80,10 @@ def test_the_subject_comes_from_the_configured_claim(issuer: TestIssuer) -> None
         ("no subject", {"oid": None}),
         ("roles not a list", {"roles": "system.read"}),
         ("app-only without roles", {"roles": []}),
+        ("app-only without a client", {"azp": None}),
+        ("an ID token, by its nonce", {"nonce": "nonce"}),
+        ("an ID token, by its access token hash", {"at_hash": "hash"}),
+        ("an ID token, by its code hash", {"c_hash": "hash"}),
     ],
 )
 def test_invalid_tokens_are_refused(issuer: TestIssuer, description: str, claims: dict[str, Any]) -> None:

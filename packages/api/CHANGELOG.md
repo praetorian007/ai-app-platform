@@ -2,6 +2,10 @@
 
 Each version's changes that an application would notice. A breaking change is a new major version.
 
+## Unreleased
+
+- A bearer token that is an ID token (it carries `nonce`, `at_hash` or `c_hash`) is refused with 401, as is an app-only token that names no client in `azp` or `appid`. Entra ID's access tokens always name one. Before, a person's ID token that carried `roles` was accepted as an app-only token. **A test that signs an app-only token with `azp=None` and no `appid` now gets 401.**
+
 ## 0.16.0
 
 - The `filter-in-the-database` Semgrep rule also reports rows read with `session.scalars(...).unique().all()`, as a query that joins related rows reads them, and then counted, indexed or filtered in Python, with or without `list(...)` around them. 0.15.0 missed that form. **An application may get new findings**, such as a page split written with `len()` on such rows; `split_page` replaces it, as it does for the forms 0.15.0 added.
