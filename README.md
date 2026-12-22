@@ -65,6 +65,7 @@ The other settings, which have no file, are set by an administrator:
 | Workflow permissions | Settings → Actions → General | Read repository contents and packages permissions |
 | Secret scanning and push protection | Settings → Advanced Security | On |
 | Dependabot security updates | Settings → Advanced Security | On |
+| Private vulnerability reporting, which [SECURITY.md](SECURITY.md) relies on | Settings → Advanced Security | On |
 
 ## Contributing
 
