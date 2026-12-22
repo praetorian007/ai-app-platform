@@ -31,7 +31,7 @@ Its tests, in `tests/`, run with `terraform test` against mocked providers.
 | `name` | `string` | Yes | The web ACL's name. |
 | `log_retention_days` | `number` | No | Days the log of blocked and counted requests is kept (Standard configuration default C-09). |
 | `rate_limit` | `number` | No | Requests per client IP in any 5 minutes to rate_limited_path_prefix before the client is blocked. |
-| `rate_limited_path_prefix` | `string` | No | The path prefix the rate limit applies to. |
+| `rate_limited_path_prefix` | `string` | No | The path prefix the rate limit applies to, compared after the path is URL-decoded and normalised. |
 
 ## Outputs
 

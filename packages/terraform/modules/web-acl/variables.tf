@@ -21,7 +21,7 @@ variable "rate_limit" {
 }
 
 variable "rate_limited_path_prefix" {
-  description = "The path prefix the rate limit applies to."
+  description = "The path prefix the rate limit applies to, compared after the path is URL-decoded and normalised."
   type        = string
   default     = "/api/"
 }
