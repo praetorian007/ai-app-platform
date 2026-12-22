@@ -2,6 +2,11 @@
 
 Each version's changes that an application would notice. A breaking change is a new major version.
 
+## Unreleased
+
+- A provider's signing keys are fetched again once they are an hour old, so a key the provider withdraws stops being trusted without a restart. Before, they were fetched again only for an unknown key ID.
+- A failed fetch of the signing keys no longer answers 500: the keys held are kept, the failure is logged as a warning, and the next try is at least a minute later. Checking a token whose key is held no longer waits for a fetch another request is making.
+
 ## 0.16.0
 
 - The `filter-in-the-database` Semgrep rule also reports rows read with `session.scalars(...).unique().all()`, as a query that joins related rows reads them, and then counted, indexed or filtered in Python, with or without `list(...)` around them. 0.15.0 missed that form. **An application may get new findings**, such as a page split written with `len()` on such rows; `split_page` replaces it, as it does for the forms 0.15.0 added.
