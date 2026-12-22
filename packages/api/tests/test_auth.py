@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from ai_app_platform import config
 from ai_app_platform.audit.models import AuditRecord
 from ai_app_platform.auth.context import AccessDeniedError, AuthContext, RefusalReason
-from ai_app_platform.auth.sessions import AuthSession, hash_cookie
+from ai_app_platform.auth.sessions import AuthSession, delete_sessions_of, hash_cookie
 from ai_app_platform.auth.web_sign_in import (
     CLIENT_ASSERTION_TYPE,
     FLOW_COOKIE,
@@ -395,6 +395,18 @@ class TestSessions:
             setattr(stored, name, value)
         db_session.flush()
         assert client.get("/api/v1/records", headers=headers).status_code == 401
+
+    def test_withdrawn_access_ends_at_the_next_request(
+        self, client: TestClient, signed_in: Any, db_session: Session
+    ) -> None:
+        withdrawn = signed_in(["record.read"], subject="00000000-0000-4000-8000-00000000000a")
+        kept = signed_in(["record.read"], subject="00000000-0000-4000-8000-00000000000b")
+        assert client.get("/api/v1/records", headers=withdrawn).status_code == 200
+
+        assert delete_sessions_of(db_session, "00000000-0000-4000-8000-00000000000a") == 1
+
+        assert client.get("/api/v1/records", headers=withdrawn).status_code == 401
+        assert client.get("/api/v1/records", headers=kept).status_code == 200
 
     def test_logout_ends_the_session(self, client: TestClient, signed_in: Any) -> None:
         headers = signed_in(["record.read"])

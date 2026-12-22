@@ -9,7 +9,7 @@ from fnmatch import fnmatchcase
 from typing import Annotated, Literal, Self
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import HttpUrl, PositiveInt, SecretStr, field_validator, model_validator
+from pydantic import Field, HttpUrl, PositiveInt, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode
 
 AppEnvironment = Literal["local", "dev", "test", "prod"]
@@ -36,8 +36,10 @@ class PlatformSettings(BaseSettings):
     # certificate by its SHA-256 thumbprint alone, as Entra ID's certificate credentials page now describes.
     auth_client_assertion_algorithm: Literal["RS256", "PS256"] = "RS256"
     auth_user_scope: str = "access_as_user"
-    session_idle_minutes: PositiveInt = 30
-    session_max_hours: PositiveInt = 10
+    # Permissions are read at sign-in, so these are also how long withdrawn access can last. The most each
+    # may be is NIST SP 800-63B-4's recommendation for AAL2 (sections 2.2.3 and 5.2).
+    session_idle_minutes: Annotated[int, Field(ge=1, le=60)] = 30
+    session_max_hours: Annotated[int, Field(ge=1, le=24)] = 10
     # Send the session cookie with no Max-Age or Expires, so the browser is asked to keep it only while it
     # is open. The session still ends on the server after SESSION_IDLE_MINUTES or SESSION_MAX_HOURS.
     session_cookie_browser_only: bool = False
