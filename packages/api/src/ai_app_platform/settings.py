@@ -9,7 +9,7 @@ from fnmatch import fnmatchcase
 from typing import Annotated, Literal, Self
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import HttpUrl, PositiveInt, SecretStr, field_validator, model_validator
+from pydantic import HttpUrl, NonNegativeInt, PositiveInt, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode
 
 AppEnvironment = Literal["local", "dev", "test", "prod"]
@@ -53,6 +53,9 @@ class PlatformSettings(BaseSettings):
     database_password: SecretStr | None = None
     database_credentials_cache_seconds: PositiveInt = 300
     database_lock_timeout_seconds: PositiveInt = 5
+    # The longest a statement may run; 0 for no limit, as a migration or a long job needs. CloudFront gives up
+    # on the API after 30 seconds, so nobody is waiting for a request's statement that takes longer.
+    database_statement_timeout_seconds: NonNegativeInt = 30
 
     @field_validator("auth_allowed_issuer_hosts", mode="before")
     @classmethod
@@ -74,6 +77,9 @@ class PlatformSettings(BaseSettings):
     def _check_settings(self) -> Self:
         if (self.auth_external_metadata_url is None) != (self.auth_external_client_id is None):
             raise ValueError("AUTH_EXTERNAL_METADATA_URL and AUTH_EXTERNAL_CLIENT_ID are set together")
+        # Otherwise the statement timeout always ends a wait for a lock first, and no request answers RETRY.
+        if 0 < self.database_statement_timeout_seconds <= self.database_lock_timeout_seconds:
+            raise ValueError("DATABASE_STATEMENT_TIMEOUT_SECONDS must be 0 or more than DATABASE_LOCK_TIMEOUT_SECONDS")
         if self.app_environment != "local":
             self._check_deployed()
         return self

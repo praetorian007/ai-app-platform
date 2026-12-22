@@ -57,7 +57,7 @@ def settings_for_the_test_database(**overrides: Any) -> PlatformSettings:
 def test_the_lock_timeout_follows_the_setting() -> None:
     url = database_url(settings(database_ssl_mode="disable", database_lock_timeout_seconds=2))
 
-    assert url.query["options"] == "-c lock_timeout=2s"
+    assert url.query["options"] == "-c lock_timeout=2s -c statement_timeout=30s"
 
 
 def test_the_lock_timeout_defaults_to_five_seconds() -> None:
@@ -181,7 +181,7 @@ def test_a_request_the_database_asks_to_retry_answers_409_retry(
     assert "refused" not in json.dumps(lines.entries)
 
 
-@pytest.mark.parametrize("sqlstate", ["23505", "42P01", None])
+@pytest.mark.parametrize("sqlstate", ["23505", "42P01", "57014", None])
 def test_any_other_database_error_is_unexpected(client: TestClient, lines: Lines, sqlstate: str | None) -> None:
     response = client.post(f"/fails/{sqlstate}" if sqlstate else "/fails/none")
 

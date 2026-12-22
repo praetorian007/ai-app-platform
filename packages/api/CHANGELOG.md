@@ -2,6 +2,11 @@
 
 Each version's changes that an application would notice. A breaking change is a new major version.
 
+## Unreleased
+
+- **A statement may run for 30 seconds at most.** Every connection starts with PostgreSQL's `statement_timeout` set from the new setting `DATABASE_STATEMENT_TIMEOUT_SECONDS`, which defaults to 30. A statement that runs longer ends with SQLSTATE 57014, and the request answers 500. Before, it ran until it finished, holding one of the pool's connections after CloudFront had given up on the request. **Set it to `0`, for no limit, where migrations run, and to `0` or a higher limit for a job with longer statements**; otherwise a long one that worked before is ended.
+- An application whose `DATABASE_LOCK_TIMEOUT_SECONDS` is 30 or more must raise `DATABASE_STATEMENT_TIMEOUT_SECONDS` above it, or set it to `0`, to start.
+
 ## 0.17.0
 
 - `CorrelationMiddleware` adds `Cache-Control: no-store` to a response that has no `Cache-Control`, including the sign-in endpoints' and error responses. A route that may be cached sets its own header, as before, and keeps it; one that relied on a browser revalidating a response with an `ETag` and no `Cache-Control` now needs `private, no-cache`.
