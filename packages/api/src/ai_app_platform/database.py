@@ -118,11 +118,13 @@ def database_url(settings: PlatformSettings) -> URL:
 
     The user and password are in the URL only locally; in deployed environments `use_credentials`
     supplies them for each connection. Every connection starts with `lock_timeout` set, so a wait for
-    a row lock ends with SQLSTATE 55P03 rather than lasting as long as the lock is held.
+    a row lock ends with SQLSTATE 55P03 rather than lasting as long as the lock is held, and with
+    `statement_timeout`, so a statement that runs too long ends with SQLSTATE 57014.
     """
     query = {
         "sslmode": settings.database_ssl_mode,
-        "options": f"-c lock_timeout={settings.database_lock_timeout_seconds}s",
+        "options": f"-c lock_timeout={settings.database_lock_timeout_seconds}s"
+        f" -c statement_timeout={settings.database_statement_timeout_seconds}s",
     }
     if settings.database_ssl_mode == "verify-full":
         query["sslrootcert"] = settings.database_ca_bundle

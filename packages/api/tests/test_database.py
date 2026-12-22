@@ -149,9 +149,13 @@ def settings(**overrides: Any) -> PlatformSettings:
     return PlatformSettings(**{**values, **overrides})
 
 
+# The limits every connection starts with, by default.
+TIMEOUTS = "-c lock_timeout=5s -c statement_timeout=30s"
+
+
 def test_verified_tls_uses_the_rds_bundle() -> None:
     url = database_url(settings(database_ssl_mode="verify-full", database_user=None, database_password=None))
-    assert url.query == {"sslmode": "verify-full", "sslrootcert": RDS_CA_BUNDLE, "options": "-c lock_timeout=5s"}
+    assert url.query == {"sslmode": "verify-full", "sslrootcert": RDS_CA_BUNDLE, "options": TIMEOUTS}
     assert url.username is None
 
 
@@ -162,5 +166,5 @@ def test_the_trusted_authorities_can_be_named() -> None:
 
 def test_local_connections_carry_the_local_credentials() -> None:
     url = database_url(settings(database_ssl_mode="disable", database_user="example_runtime", database_password="pw"))
-    assert url.query == {"sslmode": "disable", "options": "-c lock_timeout=5s"}
+    assert url.query == {"sslmode": "disable", "options": TIMEOUTS}
     assert (url.username, url.password) == ("example_runtime", "pw")
